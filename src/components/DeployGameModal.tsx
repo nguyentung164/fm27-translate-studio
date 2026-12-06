@@ -56,6 +56,8 @@ export const DeployGameModal: React.FC<DeployGameModalProps> = ({
     setTargetDir(dir);
     try {
       await api.setGameDeployDir(dir);
+      const updated = await api.getDeployInfo();
+      setInfo(updated);
     } catch {
       // ignore
     }
@@ -110,7 +112,7 @@ export const DeployGameModal: React.FC<DeployGameModalProps> = ({
                 Triển khai 1 chạm vào Football Manager 27
               </h3>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Đóng gói `.ltc`, sao lưu bản cũ, chép vào thư mục `languages` và dọn cache game
+                Đóng gói .ltc, sao lưu bản cũ, chép vào thư mục languages và dọn cache game
               </p>
             </div>
           </div>
@@ -203,7 +205,7 @@ export const DeployGameModal: React.FC<DeployGameModalProps> = ({
               <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-300">
                 <ShieldCheck className="h-4 w-4 shrink-0" />
                 <span>
-                  Bản `.ltc` cũ trong thư mục game luôn được tự động sao lưu vào{" "}
+                  Bản .ltc cũ trong thư mục game luôn được tự động sao lưu vào{" "}
                   <code className="font-mono">backups_fm27_studio</code> trước khi chép đè.
                 </span>
               </div>

@@ -1594,7 +1594,7 @@ impl WorkspaceState {
             }
             let en = e.english.trim();
             if let Some(&(suggested_vi, src_kid, freq)) = best_tm.get(en) {
-                if suggested_vi == e.vietnamese {
+                if suggested_vi == e.vietnamese || suggested_vi.eq_ignore_ascii_case(en) {
                     continue;
                 }
                 let qa = analyze_entry(&e.english, suggested_vi);
@@ -2080,5 +2080,135 @@ mod tests {
         assert_eq!(imported, 1);
         assert_eq!(ws.entries[0].vietnamese, "Tiếp tục");
         let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn real_fm27_full_feature_stress_test() {
+        let ltc_path = Path::new(r"B:\Sport\Football Manager\Football Manager Graphics\languages\ViethoafullFM27.ltc");
+        let en_path = Path::new(r"B:\Sport\Football Manager\Football Manager Graphics\languages\example.zip");
+        if !ltc_path.exists() || !en_path.exists() {
+            println!("Skipping real FM27 stress test (real files not present).");
+            return;
+        }
+
+        let t0 = std::time::Instant::now();
+        let mut ws = WorkspaceState {
+            loaded: false,
+            ltc_path: String::new(),
+            en_path: String::new(),
+            ltc_meta: None,
+            entries: Vec::new(),
+            key_to_index: HashMap::new(),
+            missing_en_entries: Vec::new(),
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            config: AppConfig::default(),
+        };
+        let stats = ws
+            .load_workspace(ltc_path.to_str().unwrap(), Some(en_path.to_str().unwrap()))
+            .expect("load real FM27 workspace");
+        println!(
+            "[LOAD] {} entries ({} translated, {} untranslated, {} broken) in {:?}",
+            stats.total, stats.translated, stats.untranslated, stats.broken_tokens, t0.elapsed()
+        );
+        println!(
+            "[TOPICS] ui={}/{} match={}/{} transfer={}/{} media={}/{} squad={}/{} club={}/{} other={}/{}",
+            stats.topic_translated_counts.ui, stats.topic_counts.ui,
+            stats.topic_translated_counts.match_topic, stats.topic_counts.match_topic,
+            stats.topic_translated_counts.transfer, stats.topic_counts.transfer,
+            stats.topic_translated_counts.media, stats.topic_counts.media,
+            stats.topic_translated_counts.squad, stats.topic_counts.squad,
+            stats.topic_translated_counts.club, stats.topic_counts.club,
+            stats.topic_translated_counts.other, stats.topic_counts.other,
+        );
+
+        // 1. Exact TM 100% auto-fill preview & apply/undo
+        let t1 = std::time::Instant::now();
+        let tm_prev = ws.preview_auto_fill_tm("all", 10);
+        println!(
+            "[TM_AUTOFILL] {} fillable in {:?}",
+            tm_prev.total_fillable,
+            t1.elapsed()
+        );
+        for s in tm_prev.samples.iter().take(5) {
+            println!("  TM sample #{} (x{}): {:?} -> {:?}", s.key_id, s.frequency, s.english, s.suggested_vi);
+        }
+        let filled = ws.apply_auto_fill_tm("all");
+        assert_eq!(filled, tm_prev.total_fillable);
+        if filled > 0 {
+            assert!(ws.undo().is_some());
+            assert_eq!(ws.stats().untranslated, stats.untranslated);
+        }
+
+        // 2. Sorted query + max_en_len
+        let t2 = std::time::Instant::now();
+        let q_res = ws
+            .query(&QueryParams {
+                filter: "untranslated".into(),
+                search: String::new(),
+                search_in: "all".into(),
+                use_regex: false,
+                case_sensitive: false,
+                offset: 0,
+                limit: 50,
+                topic: "all".into(),
+                sort_by: "en_len_asc".into(),
+                max_en_len: 30,
+            })
+            .expect("sorted query");
+        println!(
+            "[QUERY_SORT] untranslated <=30 chars: {} matched in {:?}",
+            q_res.total_matched,
+            t2.elapsed()
+        );
+
+        // 3. UI Overflow scan
+        let t3 = std::time::Instant::now();
+        let ov = crate::qa::scan_ui_overflow(&ws.entries, "all", "all", 10);
+        println!(
+            "[UI_OVERFLOW] high={} warn={} in {:?}",
+            ov.total_high,
+            ov.total_warn,
+            t3.elapsed()
+        );
+        for it in ov.items.iter().take(5) {
+            println!(
+                "  OV #{} [{} {}%]: EN={:?} | VI={:?}",
+                it.key_id, it.kind, it.ratio_pct, it.english, it.vietnamese
+            );
+        }
+
+        // 4. Deep QA scan (all 3 categories separately to inspect real samples!)
+        let t4 = std::time::Instant::now();
+        let dqa_fmt = crate::qa::scan_deep_qa(&ws.entries, &ws.config.glossary, "format_tags", 10);
+        println!(
+            "[DEEP_QA] format_tags={} mixed_en={} glossary={} in {:?}",
+            dqa_fmt.total_format_tags,
+            dqa_fmt.total_mixed_en,
+            dqa_fmt.total_glossary,
+            t4.elapsed()
+        );
+        for it in dqa_fmt.items.iter().take(8) {
+            println!("  FMT #{} [{}]: {} | EN={:?} | VI={:?}", it.key_id, it.severity, it.detail, it.english, it.vietnamese);
+        }
+        let dqa_mix = crate::qa::scan_deep_qa(&ws.entries, &ws.config.glossary, "mixed_en", 10);
+        for it in dqa_mix.items.iter().take(8) {
+            println!("  MIX #{}: {} | EN={:?} | VI={:?}", it.key_id, it.detail, it.english, it.vietnamese);
+        }
+        let dqa_glo = crate::qa::scan_deep_qa(&ws.entries, &ws.config.glossary, "glossary", 10);
+        for it in dqa_glo.items.iter().take(8) {
+            println!("  GLO #{}: {} | EN={:?} | VI={:?}", it.key_id, it.detail, it.english, it.vietnamese);
+        }
+
+        // 5. CSV export & re-import (temp file)
+        let t5 = std::time::Instant::now();
+        let tmp_csv = std::env::temp_dir().join("fm27_real_stress_ui.csv");
+        let csv_rows = ws
+            .export_csv(tmp_csv.to_str().unwrap(), "all", "ui")
+            .expect("export real ui csv");
+        println!("[CSV_EXPORT] ui={} rows in {:?}", csv_rows, t5.elapsed());
+        let parsed = parse_translation_csv_file(&tmp_csv).expect("parse real ui csv");
+        assert_eq!(parsed.len(), csv_rows);
+        let _ = fs::remove_file(&tmp_csv);
     }
 }

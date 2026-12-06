@@ -153,8 +153,11 @@ export const api = {
       topic,
       autoApply,
     }),
-  applyBatchDrafts: (updates: [number, string][]) =>
-    invoke<BatchActionResultDto>("apply_batch_drafts", { updates }),
+  applyBatchDrafts: (updates: [number, string][], label?: string) =>
+    invoke<BatchActionResultDto>("apply_batch_drafts", {
+      updates,
+      label: label ?? null,
+    }),
   checkQaText: (english: string, vietnamese: string) =>
     invoke<QaReport>("check_qa_text", { english, vietnamese }),
   aiPolishEntry: (index: number) =>

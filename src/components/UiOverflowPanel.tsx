@@ -86,6 +86,19 @@ export const UiOverflowPanel: React.FC<UiOverflowPanelProps> = ({
     );
   }, [data, search]);
 
+  const pendingDraftEntries = useMemo(() => {
+    const items = data?.items ?? [];
+    const pairs: [number, string][] = [];
+    for (const it of items) {
+      if (savedIndices.has(it.index)) continue;
+      const d = drafts[it.index];
+      if (d && d.trim() && d.trim() !== it.vietnamese) {
+        pairs.push([it.index, d.trim()]);
+      }
+    }
+    return pairs;
+  }, [data, drafts, savedIndices]);
+
   if (!open) return null;
 
   const handleAiShorten = async (item: UiOverflowItemDto) => {
@@ -110,6 +123,30 @@ export const UiOverflowPanel: React.FC<UiOverflowPanelProps> = ({
     setSavingIdx((prev) => ({ ...prev, [item.index]: true }));
     try {
       const res = await api.updateEntry(item.index, nextText);
+      const nextUi = res.detail.ui_context;
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((row) =>
+                row.index === item.index
+                  ? {
+                      ...row,
+                      vietnamese: nextText,
+                      vi_len: nextUi?.vi_len ?? row.vi_len,
+                      ratio_pct: nextUi?.ratio_pct ?? row.ratio_pct,
+                      overflow_risk: nextUi?.overflow_risk ?? row.overflow_risk,
+                    }
+                  : row
+              ),
+            }
+          : prev
+      );
+      setDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[item.index];
+        return copy;
+      });
       setSavedIndices((prev) => {
         const next = new Set(prev);
         next.add(item.index);
@@ -151,23 +188,30 @@ export const UiOverflowPanel: React.FC<UiOverflowPanelProps> = ({
     );
   };
 
-  const pendingDraftEntries = useMemo(() => {
-    const items = data?.items ?? [];
-    const pairs: [number, string][] = [];
-    for (const it of items) {
-      if (savedIndices.has(it.index)) continue;
-      const d = drafts[it.index];
-      if (d && d.trim() && d.trim() !== it.vietnamese) {
-        pairs.push([it.index, d.trim()]);
-      }
-    }
-    return pairs;
-  }, [data, drafts, savedIndices]);
-
   const handleApplyAllDrafts = async () => {
     if (pendingDraftEntries.length === 0) return;
     try {
-      const res = await api.applyBatchDrafts(pendingDraftEntries);
+      const res = await api.applyBatchDrafts(
+        pendingDraftEntries,
+        "Rút gọn giao diện UI ({count} dòng)"
+      );
+      const byIdx = new Map(pendingDraftEntries);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((row) => {
+                const nextVi = byIdx.get(row.index);
+                return nextVi ? { ...row, vietnamese: nextVi } : row;
+              }),
+            }
+          : prev
+      );
+      setDrafts((prev) => {
+        const copy = { ...prev };
+        pendingDraftEntries.forEach(([idx]) => delete copy[idx]);
+        return copy;
+      });
       setSavedIndices((prev) => {
         const next = new Set(prev);
         pendingDraftEntries.forEach(([idx]) => next.add(idx));
@@ -405,12 +449,20 @@ export const UiOverflowPanel: React.FC<UiOverflowPanelProps> = ({
                       <input
                         type="text"
                         value={draftVal}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const val = e.target.value;
                           setDrafts((prev) => ({
                             ...prev,
-                            [item.index]: e.target.value,
-                          }))
-                        }
+                            [item.index]: val,
+                          }));
+                          if (savedIndices.has(item.index)) {
+                            setSavedIndices((prev) => {
+                              const next = new Set(prev);
+                              next.delete(item.index);
+                              return next;
+                            });
+                          }
+                        }}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" && isDirty) {
                             void handleSaveRow(item);

@@ -742,9 +742,14 @@ pub struct DeepQaScanDto {
     pub items: Vec<DeepQaItemDto>,
 }
 
-fn format_brace_re() -> &'static Regex {
+fn rich_tag_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"\{/?[a-zA-Z0-9_#=-]+\}").unwrap())
+    RE.get_or_init(|| Regex::new(r"</?(?:b|i|u|br|color|alpha|size|font|link|gamertag)(?:=[^<>]{1,40})?>").unwrap())
+}
+
+fn paren_span_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\([^()]{1,80}\)").unwrap())
 }
 
 fn has_unbalanced_braces(text: &str) -> bool {
@@ -769,26 +774,46 @@ fn has_unbalanced_braces(text: &str) -> bool {
     depth != 0
 }
 
+fn normalize_rich_tag(tag: &str) -> String {
+    let low = tag.to_ascii_lowercase();
+    if low.starts_with("<color=") {
+        "<color=...>".to_string()
+    } else if low.starts_with("<alpha=") {
+        "<alpha=...>".to_string()
+    } else if low.starts_with("<size=") {
+        "<size=...>".to_string()
+    } else {
+        low
+    }
+}
+
+fn count_logical_newlines(text: &str) -> usize {
+    let normalized = text.replace("\\n", "\n");
+    normalized.matches('\n').count()
+}
+
 pub fn check_format_tags_issue(english: &str, vietnamese: &str) -> Option<(String, String, String)> {
     if english.trim().is_empty() || vietnamese.trim().is_empty() {
         return None;
     }
-    let en_unbalanced = has_unbalanced_braces(english);
-    if !en_unbalanced && has_unbalanced_braces(vietnamese) {
+
+    // 1. Unbalanced `{` or `}` in Vietnamese (when English is balanced)
+    if !has_unbalanced_braces(english) && has_unbalanced_braces(vietnamese) {
         return Some((
             "error".into(),
-            "Dấu ngoặc nhọn thẻ định dạng { ... } trong bản dịch bị thiếu đóng/mở.".into(),
+            "Dấu ngoặc nhọn { ... } trong bản dịch bị thiếu đóng/mở.".into(),
             String::new(),
         ));
     }
 
+    // 2. Unity TextMeshPro rich-text tags: <b>, </b>, <br>, <color=...>, </color>, <alpha=...>, <gamertag>
     let mut en_counts: HashMap<String, usize> = HashMap::new();
-    for m in format_brace_re().find_iter(english) {
-        *en_counts.entry(m.as_str().to_string()).or_insert(0) += 1;
+    for m in rich_tag_re().find_iter(english) {
+        *en_counts.entry(normalize_rich_tag(m.as_str())).or_insert(0) += 1;
     }
     let mut vi_counts: HashMap<String, usize> = HashMap::new();
-    for m in format_brace_re().find_iter(vietnamese) {
-        *vi_counts.entry(m.as_str().to_string()).or_insert(0) += 1;
+    for m in rich_tag_re().find_iter(vietnamese) {
+        *vi_counts.entry(normalize_rich_tag(m.as_str())).or_insert(0) += 1;
     }
 
     let mut missing = Vec::new();
@@ -821,8 +846,27 @@ pub fn check_format_tags_issue(english: &str, vietnamese: &str) -> Option<(Strin
         ));
     }
 
-    let en_nl = english.matches('\n').count();
-    let vi_nl = vietnamese.matches('\n').count();
+    // 3. Extra/invented `{...}` tag in Vietnamese not present in English (ignoring English-only tags omitted in VI)
+    let en_braces: HashSet<String> = any_brace_re()
+        .find_iter(english)
+        .map(|m| m.as_str().to_ascii_lowercase())
+        .collect();
+    let stray_braces: Vec<String> = any_brace_re()
+        .find_iter(vietnamese)
+        .map(|m| m.as_str().to_string())
+        .filter(|b| !en_braces.contains(&b.to_ascii_lowercase()))
+        .collect();
+    if !stray_braces.is_empty() {
+        return Some((
+            "error".into(),
+            format!("Thẻ {{...}} lạ không có trong bản gốc: {}", stray_braces.join(", ")),
+            String::new(),
+        ));
+    }
+
+    // 4. Logical newline count mismatch (normalizing literal \n from .ltf with real newlines in .ltc)
+    let en_nl = count_logical_newlines(english);
+    let vi_nl = count_logical_newlines(vietnamese);
     if en_nl > 0 && (vi_nl == 0 || en_nl.abs_diff(vi_nl) >= 2) {
         return Some((
             "warn".into(),
@@ -927,7 +971,8 @@ pub fn detect_mixed_english_phrase(
         return None;
     }
     let vi_no_tok = fm_token_re().replace_all(vietnamese, " ");
-    let clean_vi = any_brace_re().replace_all(&vi_no_tok, " ");
+    let vi_no_brace = any_brace_re().replace_all(&vi_no_tok, " ");
+    let clean_vi = paren_span_re().replace_all(&vi_no_brace, " ");
     let en_no_tok = fm_token_re().replace_all(english_lower, " ");
     let clean_en = any_brace_re().replace_all(&en_no_tok, " ");
 
@@ -1153,25 +1198,42 @@ mod tests {
 
     #[test]
     fn deep_qa_detects_format_tags_mixed_english_and_glossary() {
-        // Format brace tags mismatch
+        // Unity TextMeshPro rich-text tags mismatch
         let fmt_issue = check_format_tags_issue(
-            "{upper}Confirm transfer{/upper}",
+            "<b>Confirm transfer</b>",
             "Xác nhận chuyển nhượng",
         );
         assert!(fmt_issue.is_some());
         let (sev, detail, _) = fmt_issue.unwrap();
         assert_eq!(sev, "error");
-        assert!(detail.contains("{upper}"));
+        assert!(detail.contains("<b>"));
 
-        // Matching brace tags pass
+        // Matching rich-text tags pass
         assert!(check_format_tags_issue(
-            "{upper}Confirm{/upper}",
-            "{upper}Xác nhận{/upper}"
+            "<b>Confirm</b><br>Now",
+            "<b>Xác nhận</b><br>Ngay"
         )
         .is_none());
 
-        // Newline mismatch detected
-        let nl_issue = check_format_tags_issue("Line 1\nLine 2", "Dòng 1 Dòng 2");
+        // English grammar-only brace tags like {s} / {an} / {upper} omitted in Vietnamese MUST NOT false-positive
+        assert!(check_format_tags_issue(
+            "[%team#1-short]{s} {upper}offer",
+            "Đề nghị của [%team#1-short]"
+        )
+        .is_none());
+
+        // Unbalanced brace IS caught
+        assert!(check_format_tags_issue(
+            "[%team#1-short]{s} offer",
+            "Đề nghị của [%team#1-short] {broken"
+        )
+        .is_some());
+
+        // Escaped \n in .ltf matching real newline in .ltc MUST NOT false-positive
+        assert!(check_format_tags_issue("Line 1\\n\\nLine 2", "Dòng 1\n\nDòng 2").is_none());
+
+        // Real newline mismatch IS caught
+        let nl_issue = check_format_tags_issue("Line 1\\nLine 2", "Dòng 1 Dòng 2");
         assert!(nl_issue.is_some());
 
         // Mixed English detection
@@ -1182,6 +1244,14 @@ mod tests {
             &empty_gloss,
         );
         assert!(mixed.is_some());
+
+        // Intentional parenthetical English gloss MUST NOT false-positive
+        let gloss = detect_mixed_english_phrase(
+            "play for the draw is useful here.",
+            "'Chơi vì trận hòa' (Play For The Draw) rất hữu ích ở đây.",
+            &empty_gloss,
+        );
+        assert!(gloss.is_none());
 
         // Clean Vietnamese with proper noun (Premier League) must NOT false-positive
         let clean = detect_mixed_english_phrase(

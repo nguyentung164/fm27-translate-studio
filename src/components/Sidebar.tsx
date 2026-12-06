@@ -319,7 +319,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {topicItems.map((item) => {
                 const active = activeTopic === item.id;
                 const topicPct =
-                  item.count > 0 ? Math.round((item.translatedCount / item.count) * 100) : 100;
+                  item.count > 0
+                    ? item.translatedCount >= item.count
+                      ? 100
+                      : Math.min(99, Math.floor((item.translatedCount / item.count) * 100))
+                    : 100;
                 const showTopicBar = item.id !== "all" && item.count > 0;
                 return (
                   <button
@@ -345,9 +349,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         {showTopicBar && (
                           <span
                             className={`tabular-nums text-[10px] font-semibold ${
-                              topicPct >= 99
+                              topicPct === 100
                                 ? "text-emerald-400"
-                                : topicPct >= 80
+                                : topicPct >= 90
                                 ? "text-sky-300"
                                 : "text-amber-300"
                             }`}
@@ -370,9 +374,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <div className="mt-1 h-[2px] w-full overflow-hidden rounded-full bg-slate-500/16">
                         <div
                           className={`h-full rounded-full transition-all duration-300 ${
-                            topicPct >= 99
+                            topicPct === 100
                               ? "bg-emerald-400"
-                              : topicPct >= 80
+                              : topicPct >= 90
                               ? "bg-sky-400"
                               : "bg-amber-400"
                           }`}

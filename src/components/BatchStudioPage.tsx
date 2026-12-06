@@ -320,6 +320,19 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
     }
   }, [enabledProfiles.length, running]);
 
+  const prevLtcPathRef = useRef<string>(stats?.ltc_path ?? "");
+  useEffect(() => {
+    const curPath = stats?.ltc_path ?? "";
+    if (prevLtcPathRef.current && curPath && prevLtcPathRef.current !== curPath && !running) {
+      setDraftItems([]);
+      setProgress(null);
+      setRunError(null);
+      setWorkers({});
+      setLogs([]);
+    }
+    prevLtcPathRef.current = curPath;
+  }, [stats?.ltc_path, running]);
+
   // Keep topic synchronized with active workspace topic when idle
   useEffect(() => {
     if (!running) {

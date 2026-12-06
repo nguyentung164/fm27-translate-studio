@@ -2,6 +2,7 @@
 
 @layer base {
   :root {
+    color-scheme: dark;
     --bg-canvas: #090c12;
     --bg-surface: #0e131c;
     --bg-card: #131a26;
@@ -18,6 +19,7 @@
   }
 
   html.light {
+    color-scheme: light;
     --bg-canvas: #edf1f7;
     --bg-surface: #f6f8fc;
     --bg-card: #ffffff;
@@ -37,6 +39,11 @@
     box-sizing: border-box;
     border-width: 0;
     border-style: none;
+  }
+
+  select option {
+    background-color: var(--bg-card);
+    color: var(--text-primary);
   }
 
   html,

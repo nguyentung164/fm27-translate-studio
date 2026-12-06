@@ -147,6 +147,7 @@ export default function App() {
   }>({ running: false, draftCount: 0 });
 
   // Session Crash Recovery & Autosave state
+  const [recoveryReady, setRecoveryReady] = useState(false);
   const [recoveryPrompt, setRecoveryPrompt] = useState<RecoverySummaryDto | null>(null);
   const [restoringRecovery, setRestoringRecovery] = useState(false);
   const [restoredDrafts, setRestoredDrafts] = useState<PersistedBatchDraft[] | null>(null);
@@ -339,6 +340,7 @@ export default function App() {
         setSearchScope("all");
         setSortBy("default");
         setMaxEnLen(0);
+        setRecoveryReady(false);
         setRecoveryPrompt(null);
         setLastAutosavedAt("");
         unappliedDraftsRef.current = [];
@@ -369,6 +371,8 @@ export default function App() {
           }
         } catch {
           // ignore
+        } finally {
+          setRecoveryReady(true);
         }
         notify(
           `Đã nạp ${st.total.toLocaleString("vi-VN")} chuỗi (${st.untranslated.toLocaleString("vi-VN")} dòng chưa dịch)`,
@@ -760,7 +764,7 @@ export default function App() {
 
   // Debounced autosave crash-recovery snapshot whenever edits or unapplied AI drafts change
   useEffect(() => {
-    if (!stats?.loaded || recoveryPrompt) return;
+    if (!stats?.loaded || !recoveryReady || recoveryPrompt) return;
     const hasPending =
       (stats.modified ?? 0) > 0 || unappliedDraftsRef.current.length > 0;
     const timer = window.setTimeout(() => {
@@ -774,7 +778,7 @@ export default function App() {
         });
     }, 1800);
     return () => window.clearTimeout(timer);
-  }, [stats?.loaded, stats?.modified, draftsChangeSeq, recoveryPrompt]);
+  }, [stats?.loaded, stats?.modified, draftsChangeSeq, recoveryReady, recoveryPrompt]);
 
   // Intercept OS-level close (Alt+F4, Windows taskbar close) with unsaved changes / active batch / unapplied drafts guard
   const closeStateRef = useRef({
@@ -1213,7 +1217,7 @@ export default function App() {
       },
       {
         id: "tool:deep-qa",
-        label: "Quét QA Sâu (Thẻ {...}, Sót EN, Từ điển)",
+        label: "Quét QA Sâu (Thẻ <b>/<color>, Sót EN, Từ điển)",
         subtitle: "Kiểm tra thẻ định dạng, lệch xuống dòng, câu dịch nửa mùa & từ điển FM",
         group: "Công cụ AI & Chất lượng",
         icon: <FileCheck2 className="h-4 w-4 text-sky-400" />,

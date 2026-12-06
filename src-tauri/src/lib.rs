@@ -903,12 +903,13 @@ async fn run_batch_translate(
 #[tauri::command]
 fn apply_batch_drafts(
     updates: Vec<(usize, String)>,
+    label: Option<String>,
     state: State<'_, AppState>,
 ) -> BatchActionResultDto {
     let mut ws = write_ws(&state);
     let affected = ws.apply_batch_translations(
         updates,
-        "Dịch hàng loạt AI ({count} dòng)".to_string(),
+        label.unwrap_or_else(|| "Dịch hàng loạt AI ({count} dòng)".to_string()),
     );
     let stats = ws.stats();
     BatchActionResultDto { affected, stats }

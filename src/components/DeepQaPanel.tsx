@@ -85,6 +85,21 @@ export const DeepQaPanel: React.FC<DeepQaPanelProps> = ({
     setSavingKey((prev) => ({ ...prev, [k]: true }));
     try {
       const res = await api.updateEntry(item.index, nextText);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((row) =>
+                row.index === item.index ? { ...row, vietnamese: nextText } : row
+              ),
+            }
+          : prev
+      );
+      setDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[k];
+        return copy;
+      });
       setSavedKeys((prev) => {
         const next = new Set(prev);
         next.add(k);
@@ -147,7 +162,7 @@ export const DeepQaPanel: React.FC<DeepQaPanelProps> = ({
             }`}
           >
             <Code2 className="h-3.5 w-3.5" />
-            <span>Thẻ {"{...}"} &amp; \n ({(data?.total_format_tags ?? 0).toLocaleString("vi-VN")})</span>
+            <span>Thẻ &lt;b&gt;/&lt;color&gt; &amp; \n ({(data?.total_format_tags ?? 0).toLocaleString("vi-VN")})</span>
           </button>
           <button
             type="button"
@@ -227,7 +242,7 @@ export const DeepQaPanel: React.FC<DeepQaPanelProps> = ({
 
               const catBadge =
                 item.category === "format_tags"
-                  ? { label: "Thẻ {...} / \\n", cls: "bg-rose-500/18 text-rose-300" }
+                  ? { label: "Thẻ <b>/<color> / \\n", cls: "bg-rose-500/18 text-rose-300" }
                   : item.category === "mixed_en"
                   ? { label: "Sót tiếng Anh", cls: "bg-amber-500/18 text-amber-300" }
                   : { label: "Từ điển FM", cls: "bg-sky-500/18 text-sky-300" };
@@ -316,9 +331,17 @@ export const DeepQaPanel: React.FC<DeepQaPanelProps> = ({
                       <textarea
                         rows={item.vietnamese.includes("\n") || item.vietnamese.length > 90 ? 2 : 1}
                         value={draftVal}
-                        onChange={(e) =>
-                          setDrafts((prev) => ({ ...prev, [k]: e.target.value }))
-                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDrafts((prev) => ({ ...prev, [k]: val }));
+                          if (savedKeys.has(k)) {
+                            setSavedKeys((prev) => {
+                              const next = new Set(prev);
+                              next.delete(k);
+                              return next;
+                            });
+                          }
+                        }}
                         className="w-full resize-none bg-transparent text-xs font-medium text-[var(--text-primary)] focus:outline-none"
                       />
                     </div>
