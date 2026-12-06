@@ -8,7 +8,9 @@ import {
   Eye,
   EyeOff,
   FileJson,
+  FileSpreadsheet,
   FolderOpen,
+  Gamepad2,
   FolderPlus,
   KeyRound,
   Layers,
@@ -54,7 +56,9 @@ interface SettingsModalProps {
   onSaveLtcAs: () => void;
   onExportLtf: () => void;
   onExportJsonPatch: () => void;
+  onExportCsv: (filteredOnly: boolean) => void;
   onImportPatch: () => void;
+  onOpenDeploy: () => void;
   onNotify: (msg: string, tone?: "success" | "info" | "error") => void;
 }
 
@@ -144,7 +148,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSaveLtcAs,
   onExportLtf,
   onExportJsonPatch,
+  onExportCsv,
   onImportPatch,
+  onOpenDeploy,
   onNotify,
 }) => {
   const [tab, setTab] = useState<"ai" | "files">(initialTab);
@@ -1483,7 +1489,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-3 lg:grid-cols-6">
                   <button
                     onClick={onSaveLtcAs}
                     disabled={!stats?.loaded}
@@ -1509,12 +1515,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Xuất Patch JSON
                   </button>
                   <button
+                    onClick={() => onExportCsv(true)}
+                    disabled={!stats?.loaded}
+                    title="Xuất các dòng đang lọc (bộ lọc & chủ đề hiện tại) ra CSV UTF-8 BOM mở thẳng bằng Excel / Google Sheets"
+                    className="flex items-center justify-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] px-2.5 py-2 text-[11px] font-medium hover:bg-emerald-500/16 disabled:opacity-40"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" />
+                    Xuất CSV (lọc)
+                  </button>
+                  <button
+                    onClick={() => onExportCsv(false)}
+                    disabled={!stats?.loaded}
+                    title="Xuất toàn bộ file sang CSV UTF-8 BOM cho Excel / Google Sheets"
+                    className="flex items-center justify-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] px-2.5 py-2 text-[11px] font-medium hover:bg-teal-500/16 disabled:opacity-40"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-teal-400" />
+                    Xuất CSV (tất cả)
+                  </button>
+                  <button
                     onClick={onImportPatch}
                     disabled={!stats?.loaded}
+                    title="Nhập bản dịch từ CSV (Excel), .ltf, .zip hoặc JSON Patch"
                     className="flex items-center justify-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] px-2.5 py-2 text-[11px] font-medium hover:bg-violet-500/16 disabled:opacity-40"
                   >
                     <Upload className="h-3.5 w-3.5 text-violet-400" />
-                    Nhập .ltf/JSON
+                    Nhập CSV/.ltf/JSON
+                  </button>
+                </div>
+
+                {/* 1-Click Deploy CTA */}
+                <div className="flex items-center justify-between gap-3 rounded-xl bg-emerald-500/10 px-3.5 py-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <Gamepad2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                    <div>
+                      <div className="font-semibold text-[var(--text-primary)]">
+                        Triển khai 1 chạm vào thư mục game FM27
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)]">
+                        {config?.game_deploy_dir
+                          ? `Thư mục đích: ${config.game_deploy_dir}`
+                          : "Tự dò thư mục languages của FM27, sao lưu bản cũ và dọn cache giao diện."}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenDeploy}
+                    disabled={!stats?.loaded}
+                    className="shrink-0 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-40"
+                  >
+                    Đẩy vào FM27
                   </button>
                 </div>
               </div>

@@ -1,4 +1,5 @@
 use crate::consistency::collect_unify_updates;
+use crate::csv_io::{read_csv_file, write_csv_file};
 use crate::glossary::{default_fm_glossary, GlossaryTerm};
 use crate::ltc::{LtcEntry, LtcFile};
 use crate::ltf::{export_ltf_file, load_ltf_or_zip};
@@ -9,6 +10,7 @@ use crate::qa::{
     TOPIC_OTHER, TOPIC_SQUAD, TOPIC_TRANSFER, TOPIC_UI,
 };
 use crate::translate::AiSettings;
+use chrono::Local;
 use regex::RegexBuilder;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -24,6 +26,8 @@ pub struct AppConfig {
     pub ai: AiSettings,
     pub glossary: Vec<GlossaryTerm>,
     pub bookmarks: Vec<u32>,
+    #[serde(default)]
+    pub game_deploy_dir: Option<String>,
 }
 
 impl Default for AppConfig {
@@ -35,6 +39,7 @@ impl Default for AppConfig {
             ai: AiSettings::default(),
             glossary: default_fm_glossary(),
             bookmarks: Vec::new(),
+            game_deploy_dir: None,
         }
     }
 }
@@ -141,6 +146,7 @@ pub struct WorkspaceStats {
     pub undo_label: String,
     pub redo_label: String,
     pub topic_counts: TopicCountsDto,
+    pub topic_translated_counts: TopicCountsDto,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -192,6 +198,45 @@ pub struct QueryParams {
     pub limit: usize,
     #[serde(default)]
     pub topic: String,
+    #[serde(default)]
+    pub sort_by: String, // "default" | "key_asc" | "key_desc" | "en_len_asc" | "en_len_desc" | "vi_len_desc" | "ratio_desc"
+    #[serde(default)]
+    pub max_en_len: usize, // 0 = unlimited
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TmAutoFillSampleDto {
+    pub index: usize,
+    pub key_id: u32,
+    pub english: String,
+    pub suggested_vi: String,
+    pub source_key_id: u32,
+    pub frequency: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TmAutoFillPreviewDto {
+    pub total_fillable: usize,
+    pub samples: Vec<TmAutoFillSampleDto>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DeployInfoDto {
+    pub configured_dir: Option<String>,
+    pub detected_dir: Option<String>,
+    pub cache_dir: Option<String>,
+    pub cache_exists: bool,
+    pub ltc_filename: String,
+    pub same_as_workspace: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DeployResultDto {
+    pub deployed_path: String,
+    pub backup_path: Option<String>,
+    pub same_as_workspace: bool,
+    pub cache_files_removed: usize,
+    pub stats: WorkspaceStats,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -477,6 +522,7 @@ impl WorkspaceState {
         let mut modified = 0usize;
         let mut bookmarked = 0usize;
         let mut topic_counts = TopicCountsDto::default();
+        let mut topic_translated_counts = TopicCountsDto::default();
 
         for e in &self.entries {
             if e.untranslated {
@@ -497,15 +543,56 @@ impl WorkspaceState {
             if e.bookmarked {
                 bookmarked += 1;
             }
+            let is_tr = !e.untranslated;
             match e.topic {
-                TOPIC_TRANSFER => topic_counts.transfer += 1,
-                TOPIC_MEDIA => topic_counts.media += 1,
-                TOPIC_MATCH => topic_counts.match_topic += 1,
-                TOPIC_SQUAD => topic_counts.squad += 1,
-                TOPIC_UI => topic_counts.ui += 1,
-                TOPIC_CLUB => topic_counts.club += 1,
-                TOPIC_OTHER => topic_counts.other += 1,
-                _ => topic_counts.other += 1,
+                TOPIC_TRANSFER => {
+                    topic_counts.transfer += 1;
+                    if is_tr {
+                        topic_translated_counts.transfer += 1;
+                    }
+                }
+                TOPIC_MEDIA => {
+                    topic_counts.media += 1;
+                    if is_tr {
+                        topic_translated_counts.media += 1;
+                    }
+                }
+                TOPIC_MATCH => {
+                    topic_counts.match_topic += 1;
+                    if is_tr {
+                        topic_translated_counts.match_topic += 1;
+                    }
+                }
+                TOPIC_SQUAD => {
+                    topic_counts.squad += 1;
+                    if is_tr {
+                        topic_translated_counts.squad += 1;
+                    }
+                }
+                TOPIC_UI => {
+                    topic_counts.ui += 1;
+                    if is_tr {
+                        topic_translated_counts.ui += 1;
+                    }
+                }
+                TOPIC_CLUB => {
+                    topic_counts.club += 1;
+                    if is_tr {
+                        topic_translated_counts.club += 1;
+                    }
+                }
+                TOPIC_OTHER => {
+                    topic_counts.other += 1;
+                    if is_tr {
+                        topic_translated_counts.other += 1;
+                    }
+                }
+                _ => {
+                    topic_counts.other += 1;
+                    if is_tr {
+                        topic_translated_counts.other += 1;
+                    }
+                }
             }
         }
 
@@ -541,6 +628,7 @@ impl WorkspaceState {
                 .map(|u| u.label.clone())
                 .unwrap_or_default(),
             topic_counts,
+            topic_translated_counts,
         }
     }
 
@@ -573,34 +661,45 @@ impl WorkspaceState {
         };
 
         let topic_filter = topic_code_from_str(&params.topic);
-        let mut total_matched = 0usize;
-        let mut rows = Vec::with_capacity(params.limit.min(300));
+        let sort_mode = params.sort_by.trim();
+        let needs_sort = !sort_mode.is_empty() && sort_mode != "default";
+        let max_en_len = params.max_en_len;
         let end = params.offset.saturating_add(params.limit);
 
-        for e in &self.entries {
+        let entry_matches = |e: &EntryRecord| -> bool {
             if !Self::matches_filter(e, &params.filter) {
-                continue;
+                return false;
             }
             if let Some(tcode) = topic_filter {
                 if e.topic != tcode {
-                    continue;
+                    return false;
+                }
+            }
+            if max_en_len > 0 {
+                let ref_text = if !e.english.is_empty() {
+                    &e.english
+                } else {
+                    &e.vietnamese
+                };
+                if ref_text.chars().count() > max_en_len {
+                    return false;
                 }
             }
             // Apply scope presence filter even when search box is empty so clicking scope tabs gives instant feedback
             match params.search_in.as_str() {
                 "en" => {
                     if e.english.is_empty() {
-                        continue;
+                        return false;
                     }
                 }
                 "vi" => {
                     if e.vietnamese.trim().is_empty() {
-                        continue;
+                        return false;
                     }
                 }
                 "comment" => {
                     if e.comment.is_empty() {
-                        continue;
+                        return false;
                     }
                 }
                 _ => {}
@@ -624,7 +723,10 @@ impl WorkspaceState {
                         "vi" => e.vietnamese.contains(q),
                         "en" => e.english.contains(q),
                         "comment" => e.comment.contains(q),
-                        "key" => q_key == Some(e.key_id) || e.key_id.to_string().contains(q.trim_start_matches('#')),
+                        "key" => {
+                            q_key == Some(e.key_id)
+                                || e.key_id.to_string().contains(q.trim_start_matches('#'))
+                        }
                         _ => {
                             q_key == Some(e.key_id)
                                 || e.vietnamese.contains(q)
@@ -637,7 +739,10 @@ impl WorkspaceState {
                         "vi" => e.vietnamese_lower.contains(&q_lower),
                         "en" => e.english_lower.contains(&q_lower),
                         "comment" => e.comment_lower.contains(&q_lower),
-                        "key" => q_key == Some(e.key_id) || e.key_id.to_string().contains(q.trim_start_matches('#')),
+                        "key" => {
+                            q_key == Some(e.key_id)
+                                || e.key_id.to_string().contains(q.trim_start_matches('#'))
+                        }
                         _ => {
                             q_key == Some(e.key_id)
                                 || e.vietnamese_lower.contains(&q_lower)
@@ -647,27 +752,91 @@ impl WorkspaceState {
                     }
                 };
                 if !matched {
-                    continue;
+                    return false;
                 }
             }
+            true
+        };
 
-            if total_matched >= params.offset && total_matched < end {
-                rows.push(EntryRowDto {
-                    index: e.index,
-                    key_id: e.key_id,
-                    english: e.english.clone(),
-                    vietnamese: e.vietnamese.clone(),
-                    comment: e.comment.clone(),
-                    modified: e.is_modified(),
-                    bookmarked: e.bookmarked,
-                    untranslated: e.untranslated,
-                    broken_token: e.broken_token,
-                    legacy_male_tag: e.legacy_male_tag,
-                    has_tokens: e.has_tokens,
-                });
+        let to_row = |e: &EntryRecord| EntryRowDto {
+            index: e.index,
+            key_id: e.key_id,
+            english: e.english.clone(),
+            vietnamese: e.vietnamese.clone(),
+            comment: e.comment.clone(),
+            modified: e.is_modified(),
+            bookmarked: e.bookmarked,
+            untranslated: e.untranslated,
+            broken_token: e.broken_token,
+            legacy_male_tag: e.legacy_male_tag,
+            has_tokens: e.has_tokens,
+        };
+
+        if !needs_sort {
+            let mut total_matched = 0usize;
+            let mut rows = Vec::with_capacity(params.limit.min(300));
+            for e in &self.entries {
+                if !entry_matches(e) {
+                    continue;
+                }
+                if total_matched >= params.offset && total_matched < end {
+                    rows.push(to_row(e));
+                }
+                total_matched += 1;
             }
-            total_matched += 1;
+            return Ok(QueryResultDto {
+                total_matched,
+                rows,
+            });
         }
+
+        // Sorted query path: collect lightweight sort keys for matched entries
+        let mut keyed: Vec<(usize, usize)> = Vec::new();
+        for e in &self.entries {
+            if !entry_matches(e) {
+                continue;
+            }
+            let metric = match sort_mode {
+                "key_asc" | "key_desc" => e.key_id as usize,
+                "en_len_asc" | "en_len_desc" => {
+                    if !e.english.is_empty() {
+                        e.english.chars().count()
+                    } else {
+                        e.vietnamese.chars().count()
+                    }
+                }
+                "vi_len_desc" => e.vietnamese.chars().count(),
+                "ratio_desc" => {
+                    let en_l = e.english.chars().count();
+                    let vi_l = e.vietnamese.chars().count();
+                    if en_l == 0 {
+                        0
+                    } else {
+                        (vi_l * 100) / en_l
+                    }
+                }
+                _ => e.index,
+            };
+            keyed.push((metric, e.index));
+        }
+
+        match sort_mode {
+            "key_asc" | "en_len_asc" => {
+                keyed.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            }
+            "key_desc" | "en_len_desc" | "vi_len_desc" | "ratio_desc" => {
+                keyed.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            }
+            _ => {}
+        }
+
+        let total_matched = keyed.len();
+        let start = params.offset.min(total_matched);
+        let stop = end.min(total_matched);
+        let rows = keyed[start..stop]
+            .iter()
+            .map(|&(_, idx)| to_row(&self.entries[idx]))
+            .collect();
 
         Ok(QueryResultDto {
             total_matched,
@@ -1316,6 +1485,8 @@ impl WorkspaceState {
             for it in items {
                 incoming.push((it.key_id, it.vietnamese));
             }
+        } else if ext == "csv" {
+            incoming = parse_translation_csv_file(p)?;
         } else {
             let doc = load_ltf_or_zip(p)?;
             for (kid, ent) in doc.entries {
@@ -1348,6 +1519,423 @@ impl WorkspaceState {
         }
         Ok(count)
     }
+
+    /// Collects all unsaved manual edits `(key_id, vietnamese)` for autosave recovery.
+    pub fn collect_modified_edits(&self) -> Vec<(u32, String)> {
+        self.entries
+            .iter()
+            .filter(|e| e.is_modified())
+            .map(|e| (e.key_id, e.vietnamese.clone()))
+            .collect()
+    }
+
+    /// Computes exact 100% Translation Memory fills from already-translated entries to untranslated entries.
+    pub fn compute_exact_tm_fills(
+        &self,
+        topic: &str,
+    ) -> Vec<(usize, u32, String, String, u32, usize)> {
+        // Map exact English -> Map<Vietnamese, (frequency, first_source_key_id, has_legacy_male)>
+        let mut tm_votes: HashMap<&str, HashMap<&str, (usize, u32, bool)>> = HashMap::new();
+        for e in &self.entries {
+            if e.untranslated || e.broken_token {
+                continue;
+            }
+            let en = e.english.trim();
+            let vi = e.vietnamese.trim();
+            if en.is_empty() || vi.is_empty() {
+                continue;
+            }
+            let variants = tm_votes.entry(en).or_default();
+            let slot = variants
+                .entry(vi)
+                .or_insert((0, e.key_id, e.legacy_male_tag));
+            slot.0 += 1;
+            if !e.legacy_male_tag {
+                slot.2 = false;
+            }
+        }
+
+        // Select winning translation per exact English key (highest frequency, preferring clean non-legacy tags)
+        let mut best_tm: HashMap<&str, (&str, u32, usize)> = HashMap::with_capacity(tm_votes.len());
+        for (en, variants) in tm_votes {
+            let mut winner: Option<(&str, u32, usize, bool)> = None;
+            for (vi, (freq, src_kid, legacy)) in variants {
+                let replace = match winner {
+                    None => true,
+                    Some((_, w_kid, w_freq, w_legacy)) => {
+                        if legacy != w_legacy {
+                            !legacy
+                        } else if freq != w_freq {
+                            freq > w_freq
+                        } else {
+                            src_kid < w_kid
+                        }
+                    }
+                };
+                if replace {
+                    winner = Some((vi, src_kid, freq, legacy));
+                }
+            }
+            if let Some((vi, src_kid, freq, _)) = winner {
+                best_tm.insert(en, (vi, src_kid, freq));
+            }
+        }
+
+        let topic_filter = topic_code_from_str(topic);
+        let mut fills = Vec::new();
+        for e in &self.entries {
+            if !e.untranslated {
+                continue;
+            }
+            if let Some(tcode) = topic_filter {
+                if e.topic != tcode {
+                    continue;
+                }
+            }
+            let en = e.english.trim();
+            if let Some(&(suggested_vi, src_kid, freq)) = best_tm.get(en) {
+                if suggested_vi == e.vietnamese {
+                    continue;
+                }
+                let qa = analyze_entry(&e.english, suggested_vi);
+                if !qa.broken_token && !qa.untranslated {
+                    fills.push((
+                        e.index,
+                        e.key_id,
+                        e.english.clone(),
+                        suggested_vi.to_string(),
+                        src_kid,
+                        freq,
+                    ));
+                }
+            }
+        }
+        fills
+    }
+
+    pub fn preview_auto_fill_tm(&self, topic: &str, sample_limit: usize) -> TmAutoFillPreviewDto {
+        let fills = self.compute_exact_tm_fills(topic);
+        let total_fillable = fills.len();
+        let samples = fills
+            .into_iter()
+            .take(sample_limit)
+            .map(
+                |(index, key_id, english, suggested_vi, source_key_id, frequency)| {
+                    TmAutoFillSampleDto {
+                        index,
+                        key_id,
+                        english,
+                        suggested_vi,
+                        source_key_id,
+                        frequency,
+                    }
+                },
+            )
+            .collect();
+        TmAutoFillPreviewDto {
+            total_fillable,
+            samples,
+        }
+    }
+
+    pub fn apply_auto_fill_tm(&mut self, topic: &str) -> usize {
+        let updates: Vec<(usize, String)> = self
+            .compute_exact_tm_fills(topic)
+            .into_iter()
+            .map(|(idx, _, _, vi, _, _)| (idx, vi))
+            .collect();
+        self.apply_batch_translations(updates, "Tự điền TM 100% ({count} dòng)".to_string())
+    }
+
+    /// Exports entries matching `filter` and `topic` to a UTF-8 BOM CSV file (Excel/Google Sheets friendly).
+    pub fn export_csv(&self, path_str: &str, filter: &str, topic: &str) -> Result<usize, String> {
+        let topic_filter = topic_code_from_str(topic);
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        for e in &self.entries {
+            if !Self::matches_filter(e, filter) {
+                continue;
+            }
+            if let Some(tcode) = topic_filter {
+                if e.topic != tcode {
+                    continue;
+                }
+            }
+            let topic_str = match e.topic {
+                TOPIC_TRANSFER => "transfer",
+                TOPIC_MEDIA => "media",
+                TOPIC_MATCH => "match",
+                TOPIC_SQUAD => "squad",
+                TOPIC_UI => "ui",
+                TOPIC_CLUB => "club",
+                _ => "other",
+            };
+            let status_str = if e.broken_token {
+                "broken_token"
+            } else if e.untranslated {
+                "untranslated"
+            } else if e.is_modified() {
+                "modified"
+            } else {
+                "translated"
+            };
+            rows.push(vec![
+                e.key_id.to_string(),
+                topic_str.to_string(),
+                status_str.to_string(),
+                e.comment.clone(),
+                e.english.clone(),
+                e.vietnamese.clone(),
+            ]);
+        }
+        write_csv_file(
+            Path::new(path_str),
+            &["key_id", "topic", "status", "comment", "english", "vietnamese"],
+            &rows,
+        )?;
+        Ok(rows.len())
+    }
+
+    pub fn detect_deploy_info(&self) -> DeployInfoDto {
+        let ltc_filename = Path::new(&self.ltc_path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("ViethoafullFM27.ltc")
+            .to_string();
+
+        let configured_dir = self
+            .config
+            .game_deploy_dir
+            .clone()
+            .filter(|d| !d.trim().is_empty());
+
+        let detected_dir = configured_dir.clone().or_else(|| {
+            let mut candidates: Vec<PathBuf> = Vec::new();
+            if let Some(doc) = dirs::document_dir() {
+                candidates.push(
+                    doc.join("Sports Interactive")
+                        .join("Football Manager 27")
+                        .join("languages"),
+                );
+            }
+            candidates.push(PathBuf::from(
+                r"B:\Sport\Football Manager\Football Manager Graphics\languages",
+            ));
+            if let Some(parent) = Path::new(&self.ltc_path).parent() {
+                if parent
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.eq_ignore_ascii_case("languages"))
+                    .unwrap_or(false)
+                {
+                    candidates.push(parent.to_path_buf());
+                }
+            }
+            candidates
+                .into_iter()
+                .find(|p| p.exists() && p.is_dir())
+                .map(|p| p.to_string_lossy().to_string())
+        });
+
+        let cache_path = dirs::data_local_dir().map(|local| {
+            local
+                .join("Sports Interactive")
+                .join("Football Manager 27")
+                .join("Caches")
+        });
+        let cache_exists = cache_path
+            .as_ref()
+            .map(|p| p.exists() && p.is_dir())
+            .unwrap_or(false);
+        let cache_dir = cache_path.map(|p| p.to_string_lossy().to_string());
+
+        let same_as_workspace = detected_dir
+            .as_ref()
+            .map(|dir| {
+                let target = Path::new(dir).join(&ltc_filename);
+                normalize_win_path(&target) == normalize_win_path(Path::new(&self.ltc_path))
+            })
+            .unwrap_or(false);
+
+        DeployInfoDto {
+            configured_dir,
+            detected_dir,
+            cache_dir,
+            cache_exists,
+            ltc_filename,
+            same_as_workspace,
+        }
+    }
+
+    pub fn deploy_to_game(
+        &mut self,
+        target_dir_opt: Option<&str>,
+        clear_cache: bool,
+    ) -> Result<DeployResultDto, String> {
+        if !self.loaded {
+            return Err("Chưa mở file .ltc nào để triển khai.".into());
+        }
+        let info = self.detect_deploy_info();
+        let target_dir_str = target_dir_opt
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .or(info.detected_dir)
+            .ok_or_else(|| {
+                "Chưa chọn thư mục languages của FM27. Vui lòng chọn thư mục đích trước khi triển khai."
+                    .to_string()
+            })?;
+
+        let target_dir = Path::new(&target_dir_str);
+        fs::create_dir_all(target_dir)
+            .map_err(|e| format!("Không tạo/truy cập được thư mục đích FM27: {e}"))?;
+
+        // 1. Save current workspace .ltc first
+        let (saved_path, mut backup_path) = self.save_ltc(None)?;
+        let ltc_filename = Path::new(&saved_path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("ViethoafullFM27.ltc")
+            .to_string();
+        let target_file = target_dir.join(&ltc_filename);
+        let same_as_workspace =
+            normalize_win_path(&target_file) == normalize_win_path(Path::new(&saved_path));
+
+        // 2. If target differs from workspace file, back up existing game file & copy fresh .ltc
+        if !same_as_workspace {
+            if target_file.exists() {
+                let bak_dir = target_dir.join("backups_fm27_studio");
+                let _ = fs::create_dir_all(&bak_dir);
+                let stamp = Local::now().format("%Y%m%d_%H%M%S");
+                let stem = target_file
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("language");
+                let bak_file = bak_dir.join(format!("{stem}_deploy_{stamp}.ltc.bak"));
+                if fs::copy(&target_file, &bak_file).is_ok() {
+                    backup_path = Some(bak_file.to_string_lossy().to_string());
+                }
+            }
+            fs::copy(&saved_path, &target_file)
+                .map_err(|e| format!("Không chép được file .ltc vào thư mục FM27: {e}"))?;
+        }
+
+        // 3. Optionally clean FM27 Caches directory safely (ONLY inside Caches!)
+        let mut cache_files_removed = 0usize;
+        if clear_cache {
+            if let Some(cache_str) = info.cache_dir {
+                let cache_path = Path::new(&cache_str);
+                if cache_path.exists()
+                    && cache_path.is_dir()
+                    && cache_path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|n| n.eq_ignore_ascii_case("Caches"))
+                        .unwrap_or(false)
+                {
+                    cache_files_removed = clear_dir_contents(cache_path);
+                }
+            }
+        }
+
+        self.config.game_deploy_dir = Some(target_dir_str);
+        let _ = save_app_config(&self.config);
+
+        Ok(DeployResultDto {
+            deployed_path: target_file.to_string_lossy().to_string(),
+            backup_path,
+            same_as_workspace,
+            cache_files_removed,
+            stats: self.stats(),
+        })
+    }
+}
+
+fn normalize_win_path(p: &Path) -> String {
+    p.to_string_lossy()
+        .trim()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+fn clear_dir_contents(dir: &Path) -> usize {
+    let mut removed = 0usize;
+    if let Ok(rd) = fs::read_dir(dir) {
+        for ent in rd.flatten() {
+            let p = ent.path();
+            if p.is_dir() {
+                removed += clear_dir_contents(&p);
+                let _ = fs::remove_dir(&p);
+            } else if fs::remove_file(&p).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
+}
+
+pub fn parse_translation_csv_file(path: &Path) -> Result<Vec<(u32, String)>, String> {
+    let rows = read_csv_file(path)?;
+    if rows.is_empty() {
+        return Err("File CSV trống.".into());
+    }
+    let header_lower: Vec<String> = rows[0].iter().map(|s| s.trim().to_lowercase()).collect();
+    let find_col = |names: &[&str]| -> Option<usize> {
+        header_lower
+            .iter()
+            .position(|h| names.iter().any(|n| h == n))
+    };
+    let has_header = find_col(&["key_id", "key", "id"]).is_some();
+    let (key_col, vi_col, start_row) = if has_header {
+        let kc = find_col(&["key_id", "key", "id"]).unwrap_or(0);
+        let vc = find_col(&["vietnamese", "vi", "translation", "bản dịch"])
+            .ok_or_else(|| "File CSV thiếu cột 'vietnamese' (hoặc 'vi' / 'translation').".to_string())?;
+        (kc, vc, 1)
+    } else {
+        // Fallback headerless: col 0 = key_id, last non-empty col = vietnamese
+        (0, rows[0].len().saturating_sub(1), 0)
+    };
+
+    let mut out = Vec::new();
+    for row in rows.iter().skip(start_row) {
+        let raw_key = row.get(key_col).map(|s| s.trim().trim_start_matches('#')).unwrap_or("");
+        let Ok(kid) = raw_key.parse::<u32>() else {
+            continue;
+        };
+        let Some(vi) = row.get(vi_col) else {
+            continue;
+        };
+        if !vi.is_empty() {
+            out.push((kid, vi.clone()));
+        }
+    }
+    if out.is_empty() {
+        return Err("Không tìm thấy dòng dịch hợp lệ trong file CSV.".into());
+    }
+    Ok(out)
+}
+
+pub fn open_path_in_explorer(path_str: &str) -> Result<(), String> {
+    let p = Path::new(path_str);
+    if !p.exists() {
+        return Err(format!("Đường dẫn không tồn tại: {path_str}"));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = std::process::Command::new("explorer.exe");
+        if p.is_file() {
+            cmd.arg(format!("/select,{}", p.display()));
+        } else {
+            cmd.arg(p);
+        }
+        cmd.spawn()
+            .map_err(|e| format!("Không mở được Explorer: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = p;
+        Err("Chỉ hỗ trợ mở Explorer trên Windows.".into())
+    }
 }
 
 fn build_find_regex(
@@ -1364,4 +1952,133 @@ fn build_find_regex(
         .case_insensitive(!case_sensitive)
         .build()
         .map_err(|e| format!("Lỗi biểu thức tìm kiếm: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_entry(index: usize, key_id: u32, en: &str, vi: &str, topic: u8) -> EntryRecord {
+        let mut rec = EntryRecord {
+            index,
+            key_id,
+            raw_key: 0x1000_0000 | key_id,
+            flag: 1,
+            english: en.to_string(),
+            comment: String::new(),
+            original_vi: vi.to_string(),
+            vietnamese: vi.to_string(),
+            english_lower: en.to_lowercase(),
+            vietnamese_lower: vi.to_lowercase(),
+            comment_lower: String::new(),
+            bookmarked: false,
+            has_tokens: false,
+            untranslated: false,
+            broken_token: false,
+            legacy_male_tag: false,
+            topic,
+        };
+        rec.recompute_qa();
+        rec
+    }
+
+    fn make_workspace(entries: Vec<EntryRecord>) -> WorkspaceState {
+        let mut key_to_index = HashMap::new();
+        for e in &entries {
+            key_to_index.insert(e.key_id, e.index);
+        }
+        WorkspaceState {
+            loaded: true,
+            ltc_path: String::new(),
+            en_path: String::new(),
+            ltc_meta: None,
+            entries,
+            key_to_index,
+            missing_en_entries: Vec::new(),
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            config: AppConfig::default(),
+        }
+    }
+
+    #[test]
+    fn exact_tm_autofill_picks_majority_and_supports_undo() {
+        let mut ws = make_workspace(vec![
+            make_entry(0, 10, "Continue", "Tiếp tục", TOPIC_UI),
+            make_entry(1, 11, "Continue", "Tiếp tục", TOPIC_UI),
+            make_entry(2, 12, "Continue", "Đi tiếp", TOPIC_UI),
+            make_entry(3, 13, "Continue", "Continue", TOPIC_UI), // untranslated!
+            make_entry(4, 14, "Confirm Offer", "Confirm Offer", TOPIC_TRANSFER), // no TM
+        ]);
+
+        let preview = ws.preview_auto_fill_tm("all", 20);
+        assert_eq!(preview.total_fillable, 1);
+        assert_eq!(preview.samples[0].key_id, 13);
+        assert_eq!(preview.samples[0].suggested_vi, "Tiếp tục");
+        assert_eq!(preview.samples[0].frequency, 2);
+
+        let filled = ws.apply_auto_fill_tm("all");
+        assert_eq!(filled, 1);
+        assert_eq!(ws.entries[3].vietnamese, "Tiếp tục");
+        assert!(!ws.entries[3].untranslated);
+
+        // Undo restores cleanly
+        assert!(ws.undo().is_some());
+        assert_eq!(ws.entries[3].vietnamese, "Continue");
+        assert!(ws.entries[3].untranslated);
+    }
+
+    #[test]
+    fn query_sorts_by_length_and_filters_max_len_and_tracks_topic_progress() {
+        let ws = make_workspace(vec![
+            make_entry(0, 500, "A very long English sentence for press conference", "Một câu họp báo rất dài", TOPIC_MEDIA),
+            make_entry(1, 100, "Save", "Lưu", TOPIC_UI),
+            make_entry(2, 300, "Continue", "Continue", TOPIC_UI),
+        ]);
+
+        let st = ws.stats();
+        assert_eq!(st.topic_counts.ui, 2);
+        assert_eq!(st.topic_translated_counts.ui, 1);
+        assert_eq!(st.topic_counts.media, 1);
+        assert_eq!(st.topic_translated_counts.media, 1);
+
+        let short_sorted = ws
+            .query(&QueryParams {
+                filter: "all".into(),
+                search: String::new(),
+                search_in: "all".into(),
+                use_regex: false,
+                case_sensitive: false,
+                offset: 0,
+                limit: 10,
+                topic: "all".into(),
+                sort_by: "en_len_asc".into(),
+                max_en_len: 20,
+            })
+            .expect("query");
+        assert_eq!(short_sorted.total_matched, 2);
+        assert_eq!(short_sorted.rows[0].key_id, 100); // "Save" (4)
+        assert_eq!(short_sorted.rows[1].key_id, 300); // "Continue" (8)
+    }
+
+    #[test]
+    fn csv_export_and_reimport_roundtrip_updates_entries() {
+        let mut ws = make_workspace(vec![
+            make_entry(0, 1001, "Continue", "Continue", TOPIC_UI),
+            make_entry(1, 1002, "Hello,\nWorld", "Xin chào,\nThế giới", TOPIC_UI),
+        ]);
+        let tmp = std::env::temp_dir().join("fm27_store_csv_test.csv");
+        let exported = ws.export_csv(tmp.to_str().unwrap(), "all", "all").expect("export");
+        assert_eq!(exported, 2);
+
+        // Modify exported CSV to simulate translator editing in Excel
+        let raw = fs::read_to_string(&tmp).unwrap();
+        let edited = raw.replace("1001,ui,untranslated,,Continue,Continue", "1001,ui,untranslated,,Continue,Tiếp tục");
+        fs::write(&tmp, edited).unwrap();
+
+        let imported = ws.import_patch_or_ltf(tmp.to_str().unwrap()).expect("import csv");
+        assert_eq!(imported, 1);
+        assert_eq!(ws.entries[0].vietnamese, "Tiếp tục");
+        let _ = fs::remove_file(&tmp);
+    }
 }

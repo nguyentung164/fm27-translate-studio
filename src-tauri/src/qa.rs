@@ -1,6 +1,8 @@
+use crate::glossary::GlossaryTerm;
+use crate::store::EntryRecord;
 use regex::Regex;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 fn fm_token_re() -> &'static Regex {
@@ -626,9 +628,569 @@ pub fn analyze_ui_context(english: &str, vietnamese: &str, comment: &str) -> UiC
     }
 }
 
+// ============================================================
+// Project-Wide UI Overflow & Deep QA Scanners
+// ============================================================
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UiOverflowItemDto {
+    pub index: usize,
+    pub key_id: u32,
+    pub english: String,
+    pub vietnamese: String,
+    pub comment: String,
+    pub kind: String,
+    pub label: String,
+    pub en_len: usize,
+    pub vi_len: usize,
+    pub ratio_pct: u32,
+    pub overflow_risk: String, // "high" | "warn"
+    pub warning: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UiOverflowScanDto {
+    pub total_high: usize,
+    pub total_warn: usize,
+    pub items: Vec<UiOverflowItemDto>,
+}
+
+pub fn scan_ui_overflow(
+    entries: &[EntryRecord],
+    kind_filter: &str,
+    risk_filter: &str,
+    max_items: usize,
+) -> UiOverflowScanDto {
+    let mut total_high = 0usize;
+    let mut total_warn = 0usize;
+    let mut collected: Vec<UiOverflowItemDto> = Vec::new();
+    let kf = kind_filter.trim().to_ascii_lowercase();
+    let rf = risk_filter.trim().to_ascii_lowercase();
+
+    for e in entries {
+        if e.untranslated || e.english.trim().is_empty() || e.vietnamese.trim().is_empty() {
+            continue;
+        }
+        let rep = analyze_ui_context(&e.english, &e.vietnamese, &e.comment);
+        if rep.overflow_risk != "high" && rep.overflow_risk != "warn" {
+            continue;
+        }
+        if !kf.is_empty() && kf != "all" && rep.kind != kf {
+            continue;
+        }
+        if rep.overflow_risk == "high" {
+            total_high += 1;
+        } else {
+            total_warn += 1;
+        }
+        if !rf.is_empty() && rf != "all" && rep.overflow_risk != rf {
+            continue;
+        }
+        collected.push(UiOverflowItemDto {
+            index: e.index,
+            key_id: e.key_id,
+            english: e.english.clone(),
+            vietnamese: e.vietnamese.clone(),
+            comment: e.comment.clone(),
+            kind: rep.kind,
+            label: rep.label,
+            en_len: rep.en_len,
+            vi_len: rep.vi_len,
+            ratio_pct: rep.ratio_pct,
+            overflow_risk: rep.overflow_risk,
+            warning: rep.warning.unwrap_or_default(),
+        });
+    }
+
+    collected.sort_by(|a, b| {
+        let rank_a = if a.overflow_risk == "high" { 0u8 } else { 1u8 };
+        let rank_b = if b.overflow_risk == "high" { 0u8 } else { 1u8 };
+        rank_a
+            .cmp(&rank_b)
+            .then_with(|| b.ratio_pct.cmp(&a.ratio_pct))
+            .then_with(|| b.vi_len.cmp(&a.vi_len))
+    });
+    if max_items > 0 && collected.len() > max_items {
+        collected.truncate(max_items);
+    }
+
+    UiOverflowScanDto {
+        total_high,
+        total_warn,
+        items: collected,
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DeepQaItemDto {
+    pub index: usize,
+    pub key_id: u32,
+    pub category: String, // "format_tags" | "mixed_en" | "glossary"
+    pub severity: String, // "error" | "warn"
+    pub english: String,
+    pub vietnamese: String,
+    pub comment: String,
+    pub detail: String,
+    pub expected_hint: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DeepQaScanDto {
+    pub total_format_tags: usize,
+    pub total_mixed_en: usize,
+    pub total_glossary: usize,
+    pub items: Vec<DeepQaItemDto>,
+}
+
+fn format_brace_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\{/?[a-zA-Z0-9_#=-]+\}").unwrap())
+}
+
+fn has_unbalanced_braces(text: &str) -> bool {
+    let mut depth = 0i32;
+    for ch in text.chars() {
+        match ch {
+            '{' => {
+                depth += 1;
+                if depth > 2 {
+                    return true;
+                }
+            }
+            '}' => {
+                depth -= 1;
+                if depth < 0 {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    depth != 0
+}
+
+pub fn check_format_tags_issue(english: &str, vietnamese: &str) -> Option<(String, String, String)> {
+    if english.trim().is_empty() || vietnamese.trim().is_empty() {
+        return None;
+    }
+    let en_unbalanced = has_unbalanced_braces(english);
+    if !en_unbalanced && has_unbalanced_braces(vietnamese) {
+        return Some((
+            "error".into(),
+            "Dấu ngoặc nhọn thẻ định dạng { ... } trong bản dịch bị thiếu đóng/mở.".into(),
+            String::new(),
+        ));
+    }
+
+    let mut en_counts: HashMap<String, usize> = HashMap::new();
+    for m in format_brace_re().find_iter(english) {
+        *en_counts.entry(m.as_str().to_string()).or_insert(0) += 1;
+    }
+    let mut vi_counts: HashMap<String, usize> = HashMap::new();
+    for m in format_brace_re().find_iter(vietnamese) {
+        *vi_counts.entry(m.as_str().to_string()).or_insert(0) += 1;
+    }
+
+    let mut missing = Vec::new();
+    for (tag, &cnt) in &en_counts {
+        if vi_counts.get(tag).copied().unwrap_or(0) < cnt {
+            missing.push(tag.clone());
+        }
+    }
+    let mut extra = Vec::new();
+    for (tag, &cnt) in &vi_counts {
+        if en_counts.get(tag).copied().unwrap_or(0) < cnt {
+            extra.push(tag.clone());
+        }
+    }
+    missing.sort();
+    extra.sort();
+
+    if !missing.is_empty() || !extra.is_empty() {
+        let mut parts = Vec::new();
+        if !missing.is_empty() {
+            parts.push(format!("Thiếu thẻ: {}", missing.join(", ")));
+        }
+        if !extra.is_empty() {
+            parts.push(format!("Thừa thẻ: {}", extra.join(", ")));
+        }
+        return Some((
+            "error".into(),
+            parts.join(" · "),
+            missing.join(" "),
+        ));
+    }
+
+    let en_nl = english.matches('\n').count();
+    let vi_nl = vietnamese.matches('\n').count();
+    if en_nl > 0 && (vi_nl == 0 || en_nl.abs_diff(vi_nl) >= 2) {
+        return Some((
+            "warn".into(),
+            format!("Lệch số lần xuống dòng: bản gốc có {en_nl} dòng mới, bản dịch có {vi_nl}."),
+            "\\n".into(),
+        ));
+    }
+
+    None
+}
+
+fn is_english_stopword(w: &str) -> bool {
+    matches!(
+        w,
+        "the"
+            | "and"
+            | "for"
+            | "with"
+            | "from"
+            | "that"
+            | "this"
+            | "have"
+            | "has"
+            | "had"
+            | "been"
+            | "will"
+            | "would"
+            | "could"
+            | "should"
+            | "your"
+            | "their"
+            | "about"
+            | "into"
+            | "after"
+            | "before"
+            | "during"
+            | "against"
+            | "between"
+            | "under"
+            | "through"
+            | "because"
+            | "while"
+            | "where"
+            | "when"
+            | "which"
+            | "there"
+            | "they"
+            | "them"
+            | "being"
+            | "were"
+            | "was"
+            | "are"
+            | "not"
+            | "but"
+            | "can"
+            | "may"
+            | "must"
+            | "also"
+            | "only"
+            | "more"
+            | "than"
+            | "very"
+            | "some"
+            | "many"
+            | "most"
+            | "other"
+            | "over"
+            | "such"
+            | "you"
+            | "his"
+            | "her"
+            | "our"
+            | "who"
+            | "hasn"
+            | "isn"
+            | "aren"
+            | "won"
+            | "don"
+            | "didn"
+            | "to"
+            | "of"
+            | "in"
+            | "on"
+            | "at"
+            | "by"
+            | "as"
+            | "is"
+            | "be"
+            | "if"
+            | "an"
+            | "or"
+    )
+}
+
+/// Detects translated entries that still contain obvious untranslated English phrase chunks (3+ words matching EN verbatim).
+pub fn detect_mixed_english_phrase(
+    english_lower: &str,
+    vietnamese: &str,
+    glossary_vi_lowers: &HashSet<String>,
+) -> Option<String> {
+    if english_lower.len() < 12 || vietnamese.len() < 12 {
+        return None;
+    }
+    let vi_no_tok = fm_token_re().replace_all(vietnamese, " ");
+    let clean_vi = any_brace_re().replace_all(&vi_no_tok, " ");
+    let en_no_tok = fm_token_re().replace_all(english_lower, " ");
+    let clean_en = any_brace_re().replace_all(&en_no_tok, " ");
+
+    // Extract contiguous runs of pure ASCII alphabetic words (no Vietnamese diacritics)
+    let mut run: Vec<String> = Vec::new();
+    let flush_check = |run: &[String]| -> Option<String> {
+        if run.len() < 3 {
+            return None;
+        }
+        // Check sliding 3-word windows (and extend to full run if matched)
+        for win_start in 0..=run.len() - 3 {
+            let slice = &run[win_start..];
+            let mut stop_hits = 0usize;
+            let mut long_words = 0usize;
+            for w in slice.iter().take(5) {
+                if is_english_stopword(w) {
+                    stop_hits += 1;
+                }
+                if w.len() >= 3 {
+                    long_words += 1;
+                }
+            }
+            if stop_hits < 2 || long_words < 2 {
+                continue;
+            }
+            let phrase3 = format!("{} {} {}", slice[0], slice[1], slice[2]);
+            if clean_en.contains(&phrase3)
+                && !glossary_vi_lowers.iter().any(|g| g.contains(&phrase3))
+            {
+                let snippet_len = slice.len().min(6);
+                return Some(slice[..snippet_len].join(" "));
+            }
+        }
+        None
+    };
+
+    for raw_tok in clean_vi.split(|c: char| !c.is_alphabetic() && c != '\'') {
+        let tok = raw_tok.trim_matches('\'');
+        if tok.is_empty() {
+            if let Some(hit) = flush_check(&run) {
+                return Some(hit);
+            }
+            run.clear();
+            continue;
+        }
+        let is_ascii_word = tok.chars().all(|c| c.is_ascii_alphabetic());
+        if is_ascii_word {
+            run.push(tok.to_ascii_lowercase());
+        } else {
+            if let Some(hit) = flush_check(&run) {
+                return Some(hit);
+            }
+            run.clear();
+        }
+    }
+    flush_check(&run)
+}
+
+fn contains_ascii_phrase_boundary(haystack_lower: &str, needle_lower: &str) -> bool {
+    if needle_lower.is_empty() || haystack_lower.len() < needle_lower.len() {
+        return false;
+    }
+    let bytes = haystack_lower.as_bytes();
+    let nlen = needle_lower.len();
+    let mut start = 0usize;
+    while let Some(rel) = haystack_lower[start..].find(needle_lower) {
+        let pos = start + rel;
+        let left_ok = pos == 0 || !bytes[pos - 1].is_ascii_alphanumeric();
+        let right_pos = pos + nlen;
+        let right_ok = right_pos >= bytes.len() || !bytes[right_pos].is_ascii_alphanumeric();
+        if left_ok && right_ok {
+            return true;
+        }
+        start = pos + 1;
+    }
+    false
+}
+
+pub fn scan_deep_qa(
+    entries: &[EntryRecord],
+    glossary: &[GlossaryTerm],
+    category_filter: &str,
+    max_items: usize,
+) -> DeepQaScanDto {
+    let cf = category_filter.trim().to_ascii_lowercase();
+
+    // Precompute glossary lookup structures once
+    struct CompiledTerm {
+        en_raw: String,
+        en_lower: String,
+        vi_raw: String,
+        vi_accepts: Vec<String>,
+    }
+
+    let mut compiled_terms: Vec<CompiledTerm> = Vec::new();
+    let mut glossary_vi_lowers: HashSet<String> = HashSet::new();
+    for t in glossary {
+        let en = t.en.trim();
+        let vi = t.vi.trim();
+        if en.is_empty() || vi.is_empty() {
+            continue;
+        }
+        let vi_low = vi.to_lowercase();
+        glossary_vi_lowers.insert(vi_low.clone());
+        if en.len() < 4 || en.eq_ignore_ascii_case(vi) {
+            continue;
+        }
+        let mut accepts = vec![vi_low.clone()];
+        // If VI has parenthetical alias like "Bàn thắng kỳ vọng (xG)", accept either part
+        if let Some(p) = vi_low.find('(') {
+            let main = vi_low[..p].trim();
+            if main.len() >= 2 {
+                accepts.push(main.to_string());
+            }
+            if let Some(q) = vi_low[p + 1..].find(')') {
+                let inside = vi_low[p + 1..p + 1 + q].trim();
+                if inside.len() >= 2 {
+                    accepts.push(inside.to_string());
+                }
+            }
+        }
+        compiled_terms.push(CompiledTerm {
+            en_raw: en.to_string(),
+            en_lower: en.to_lowercase(),
+            vi_raw: vi.to_string(),
+            vi_accepts: accepts,
+        });
+    }
+
+    let mut total_format_tags = 0usize;
+    let mut total_mixed_en = 0usize;
+    let mut total_glossary = 0usize;
+    let mut items: Vec<DeepQaItemDto> = Vec::new();
+
+    for e in entries {
+        if e.untranslated || e.english.trim().is_empty() || e.vietnamese.trim().is_empty() {
+            continue;
+        }
+
+        // 1. Format brace tags & newline mismatches
+        if let Some((sev, detail, hint)) = check_format_tags_issue(&e.english, &e.vietnamese) {
+            total_format_tags += 1;
+            if (cf.is_empty() || cf == "all" || cf == "format_tags")
+                && (max_items == 0 || items.len() < max_items)
+            {
+                items.push(DeepQaItemDto {
+                    index: e.index,
+                    key_id: e.key_id,
+                    category: "format_tags".into(),
+                    severity: sev,
+                    english: e.english.clone(),
+                    vietnamese: e.vietnamese.clone(),
+                    comment: e.comment.clone(),
+                    detail,
+                    expected_hint: hint,
+                });
+            }
+        }
+
+        // 2. Mixed English / half-translated phrases
+        if let Some(phrase) =
+            detect_mixed_english_phrase(&e.english_lower, &e.vietnamese, &glossary_vi_lowers)
+        {
+            total_mixed_en += 1;
+            if (cf.is_empty() || cf == "all" || cf == "mixed_en")
+                && (max_items == 0 || items.len() < max_items)
+            {
+                items.push(DeepQaItemDto {
+                    index: e.index,
+                    key_id: e.key_id,
+                    category: "mixed_en".into(),
+                    severity: "warn".into(),
+                    english: e.english.clone(),
+                    vietnamese: e.vietnamese.clone(),
+                    comment: e.comment.clone(),
+                    detail: format!("Còn sót cụm tiếng Anh: \"{phrase}\""),
+                    expected_hint: phrase,
+                });
+            }
+        }
+
+        // 3. Glossary adherence check (report first missed term per entry to stay clean)
+        for ct in &compiled_terms {
+            if e.english_lower.contains(&ct.en_lower)
+                && contains_ascii_phrase_boundary(&e.english_lower, &ct.en_lower)
+                && !ct.vi_accepts.iter().any(|acc| e.vietnamese_lower.contains(acc))
+            {
+                total_glossary += 1;
+                if (cf.is_empty() || cf == "all" || cf == "glossary")
+                    && (max_items == 0 || items.len() < max_items)
+                {
+                    items.push(DeepQaItemDto {
+                        index: e.index,
+                        key_id: e.key_id,
+                        category: "glossary".into(),
+                        severity: "warn".into(),
+                        english: e.english.clone(),
+                        vietnamese: e.vietnamese.clone(),
+                        comment: e.comment.clone(),
+                        detail: format!(
+                            "Thuật ngữ \"{}\" nên dịch theo Từ điển là \"{}\"",
+                            ct.en_raw, ct.vi_raw
+                        ),
+                        expected_hint: ct.vi_raw.clone(),
+                    });
+                }
+                break;
+            }
+        }
+    }
+
+    DeepQaScanDto {
+        total_format_tags,
+        total_mixed_en,
+        total_glossary,
+        items,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deep_qa_detects_format_tags_mixed_english_and_glossary() {
+        // Format brace tags mismatch
+        let fmt_issue = check_format_tags_issue(
+            "{upper}Confirm transfer{/upper}",
+            "Xác nhận chuyển nhượng",
+        );
+        assert!(fmt_issue.is_some());
+        let (sev, detail, _) = fmt_issue.unwrap();
+        assert_eq!(sev, "error");
+        assert!(detail.contains("{upper}"));
+
+        // Matching brace tags pass
+        assert!(check_format_tags_issue(
+            "{upper}Confirm{/upper}",
+            "{upper}Xác nhận{/upper}"
+        )
+        .is_none());
+
+        // Newline mismatch detected
+        let nl_issue = check_format_tags_issue("Line 1\nLine 2", "Dòng 1 Dòng 2");
+        assert!(nl_issue.is_some());
+
+        // Mixed English detection
+        let empty_gloss = HashSet::new();
+        let mixed = detect_mixed_english_phrase(
+            "he has agreed to join the club on loan.",
+            "Cầu thủ đã đồng ý to join the club theo dạng cho mượn.",
+            &empty_gloss,
+        );
+        assert!(mixed.is_some());
+
+        // Clean Vietnamese with proper noun (Premier League) must NOT false-positive
+        let clean = detect_mixed_english_phrase(
+            "they won the premier league title this season.",
+            "Họ đã vô địch giải Premier League mùa này.",
+            &empty_gloss,
+        );
+        assert!(clean.is_none());
+    }
 
     #[test]
     fn topic_code_from_str_maps_all_known_values() {

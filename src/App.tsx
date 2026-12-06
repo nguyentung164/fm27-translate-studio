@@ -3,13 +3,18 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   AlertCircle,
   AlertTriangle,
+  AlignHorizontalSpaceAround,
   ArrowLeftRight,
   BookOpen,
   CheckCircle2,
   Code2,
   Compass,
+  DatabaseZap,
   Edit3,
+  FileCheck2,
+  FileSpreadsheet,
   FileText,
+  Gamepad2,
   GitMerge,
   History,
   Info,
@@ -22,6 +27,7 @@ import {
   Moon,
   Redo2,
   Replace,
+  RotateCcw,
   Save,
   ScanSearch,
   Settings,
@@ -33,6 +39,7 @@ import {
   Tag,
   Trophy,
   Undo2,
+  Upload,
   UserCheck,
   Users,
   Wrench,
@@ -46,7 +53,10 @@ import type {
   EntryRowDto,
   FilterKind,
   GlossaryTerm,
+  PersistedBatchDraft,
+  RecoverySummaryDto,
   SearchScope,
+  SortKind,
   TopicKind,
   WorkspaceStats,
 } from "./lib/types";
@@ -62,6 +72,8 @@ import { AiAccountSwitcher } from "./components/AiAccountSwitcher";
 import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
 import { ActivityRail, type StudioPageId } from "./components/ActivityRail";
 import { BatchStudioPage } from "./components/BatchStudioPage";
+import { DeployGameModal } from "./components/DeployGameModal";
+import { AutoFillTmModal } from "./components/AutoFillTmModal";
 import {
   MaintenanceStudioPage,
   QaStudioPage,
@@ -116,6 +128,8 @@ export default function App() {
   const [searchScope, setSearchScope] = useState<SearchScope>("all");
   const [useRegex, setUseRegex] = useState(false);
   const [caseSensitive, setCaseSensitive] = useState(false);
+  const [sortBy, setSortBy] = useState<SortKind>("default");
+  const [maxEnLen, setMaxEnLen] = useState<number>(0);
   const [listRevision, setListRevision] = useState(0);
   const [zenMode, setZenMode] = useState(false);
   const zenModeRef = useRef(zenMode);
@@ -132,13 +146,24 @@ export default function App() {
     draftCount: number;
   }>({ running: false, draftCount: 0 });
 
+  // Session Crash Recovery & Autosave state
+  const [recoveryPrompt, setRecoveryPrompt] = useState<RecoverySummaryDto | null>(null);
+  const [restoringRecovery, setRestoringRecovery] = useState(false);
+  const [restoredDrafts, setRestoredDrafts] = useState<PersistedBatchDraft[] | null>(null);
+  const [lastAutosavedAt, setLastAutosavedAt] = useState<string>("");
+  const [draftsChangeSeq, setDraftsChangeSeq] = useState(0);
+  const unappliedDraftsRef = useRef<PersistedBatchDraft[]>([]);
+  const forceClosingRef = useRef(false);
+
   // Selected entry
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [detail, setDetail] = useState<EntryDetailDto | null>(null);
 
-  // Strictly 3 remaining overlay dialogs
+  // Overlay dialogs
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(false);
+  const [deployOpen, setDeployOpen] = useState(false);
+  const [autoFillTmOpen, setAutoFillTmOpen] = useState(false);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
 
   // Toasts
@@ -282,6 +307,15 @@ export default function App() {
     []
   );
 
+  const handleBatchDraftsChange = useCallback((unapplied: PersistedBatchDraft[]) => {
+    unappliedDraftsRef.current = unapplied;
+    setDraftsChangeSeq((s) => s + 1);
+  }, []);
+
+  const handleConsumeRestoredDrafts = useCallback(() => {
+    setRestoredDrafts(null);
+  }, []);
+
   const handleToggleZenMode = useCallback(() => {
     if (!stats?.loaded) return;
     if (activePage !== "editor") {
@@ -303,6 +337,11 @@ export default function App() {
         setTopic("all");
         setSearch("");
         setSearchScope("all");
+        setSortBy("default");
+        setMaxEnLen(0);
+        setRecoveryPrompt(null);
+        setLastAutosavedAt("");
+        unappliedDraftsRef.current = [];
         setListRevision((r) => r + 1);
         setSelectedIndex(null);
         setDetail(null);
@@ -314,12 +353,22 @@ export default function App() {
           topic: "all",
           use_regex: false,
           case_sensitive: false,
+          sort_by: "default",
+          max_en_len: 0,
           offset: 0,
           limit: 10,
         });
         const bestRow = first.rows.find((r) => r.english.length > 0) ?? first.rows[0];
         if (bestRow) {
           await loadEntryDetail(bestRow.index);
+        }
+        try {
+          const rec = await api.checkRecoverySnapshot();
+          if (rec.exists && (rec.edit_count > 0 || rec.batch_draft_count > 0)) {
+            setRecoveryPrompt(rec);
+          }
+        } catch {
+          // ignore
         }
         notify(
           `Đã nạp ${st.total.toLocaleString("vi-VN")} chuỗi (${st.untranslated.toLocaleString("vi-VN")} dòng chưa dịch)`,
@@ -534,6 +583,69 @@ export default function App() {
     }
   }, [notify]);
 
+  const handleExportCsv = useCallback(
+    async (filteredOnly: boolean) => {
+      const suffix = filteredOnly
+        ? `${topic !== "all" ? topic : filter}`
+        : "full";
+      const p = await api.pickExportCsvPath(`fm27_vi_${suffix}.csv`);
+      if (!p) return;
+      try {
+        const count = await api.exportCsv(
+          p,
+          filteredOnly ? filter : "all",
+          filteredOnly ? topic : "all"
+        );
+        notify(
+          `Đã xuất ${count.toLocaleString("vi-VN")} chuỗi ra file CSV (mở thẳng bằng Excel / Google Sheets)`,
+          "success"
+        );
+      } catch (err) {
+        notify(String(err), "error");
+      }
+    },
+    [filter, topic, notify]
+  );
+
+  const handleRestoreRecovery = useCallback(async () => {
+    if (restoringRecovery) return;
+    setRestoringRecovery(true);
+    try {
+      const res = await api.restoreRecoverySnapshot();
+      setStats(res.stats);
+      setListRevision((r) => r + 1);
+      if (selectedIndex !== null) {
+        await loadEntryDetail(selectedIndex);
+      }
+      if (res.batch_drafts.length > 0) {
+        setRestoredDrafts(res.batch_drafts);
+      }
+      setRecoveryPrompt(null);
+      notify(
+        `Đã khôi phục phiên trước: ${res.restored_edits} câu chỉnh sửa${
+          res.batch_drafts.length > 0
+            ? ` và ${res.batch_drafts.length} bản nháp AI chờ duyệt`
+            : ""
+        }`,
+        "success"
+      );
+    } catch (err) {
+      notify(String(err), "error");
+    } finally {
+      setRestoringRecovery(false);
+    }
+  }, [restoringRecovery, selectedIndex, loadEntryDetail, notify]);
+
+  const handleDiscardRecovery = useCallback(async () => {
+    try {
+      await api.discardRecoverySnapshot();
+    } catch {
+      // ignore
+    }
+    setRecoveryPrompt(null);
+    notify("Đã bỏ qua và xóa bản lưu tạm phiên trước", "info");
+  }, [notify]);
+
   const handleImportPatch = useCallback(async () => {
     const p = await api.pickImportFile();
     if (!p) return;
@@ -622,16 +734,100 @@ export default function App() {
         // fallback to current stats
       }
     }
-    if ((latest?.modified ?? 0) > 0 || batchStatus.running) {
+    if (
+      (latest?.modified ?? 0) > 0 ||
+      batchStatus.running ||
+      batchStatus.draftCount > 0
+    ) {
+      if (stats?.loaded && !recoveryPrompt) {
+        try {
+          const ts = await api.saveRecoverySnapshot(unappliedDraftsRef.current);
+          if (ts) setLastAutosavedAt(ts);
+        } catch {
+          // ignore
+        }
+      }
       setCloseConfirmOpen(true);
     } else {
+      forceClosingRef.current = true;
       try {
-        getCurrentWindow().close();
+        await getCurrentWindow().close();
       } catch {
         window.close();
       }
     }
-  }, [stats, batchStatus.running]);
+  }, [stats, batchStatus.running, batchStatus.draftCount, recoveryPrompt]);
+
+  // Debounced autosave crash-recovery snapshot whenever edits or unapplied AI drafts change
+  useEffect(() => {
+    if (!stats?.loaded || recoveryPrompt) return;
+    const hasPending =
+      (stats.modified ?? 0) > 0 || unappliedDraftsRef.current.length > 0;
+    const timer = window.setTimeout(() => {
+      api
+        .saveRecoverySnapshot(unappliedDraftsRef.current)
+        .then((ts) => {
+          setLastAutosavedAt(hasPending ? ts : "");
+        })
+        .catch(() => {
+          // ignore
+        });
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [stats?.loaded, stats?.modified, draftsChangeSeq, recoveryPrompt]);
+
+  // Intercept OS-level close (Alt+F4, Windows taskbar close) with unsaved changes / active batch / unapplied drafts guard
+  const closeStateRef = useRef({
+    loaded: false,
+    modified: 0,
+    batchRunning: false,
+    draftCount: 0,
+    hasRecoveryPrompt: false,
+  });
+  closeStateRef.current = {
+    loaded: !!stats?.loaded,
+    modified: stats?.modified ?? 0,
+    batchRunning: batchStatus.running,
+    draftCount: batchStatus.draftCount,
+    hasRecoveryPrompt: !!recoveryPrompt,
+  };
+
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    try {
+      getCurrentWindow()
+        .onCloseRequested(async (event) => {
+          if (forceClosingRef.current) return;
+          const cur = closeStateRef.current;
+          if (cur.modified > 0 || cur.batchRunning || cur.draftCount > 0) {
+            event.preventDefault();
+            try {
+              await flushDraftRef.current();
+              if (cur.loaded && !cur.hasRecoveryPrompt) {
+                const ts = await api.saveRecoverySnapshot(
+                  unappliedDraftsRef.current
+                );
+                if (ts) setLastAutosavedAt(ts);
+              }
+            } catch {
+              // ignore
+            }
+            setCloseConfirmOpen(true);
+          }
+        })
+        .then((fn) => {
+          unlisten = fn;
+        })
+        .catch(() => {
+          // outside Tauri runtime
+        });
+    } catch {
+      // outside Tauri runtime
+    }
+    return () => {
+      unlisten?.();
+    };
+  }, []);
 
   const handleSelectRow = useCallback(
     (row: EntryRowDto) => {
@@ -658,7 +854,8 @@ export default function App() {
     [selectedIndex, loadEntryDetail]
   );
 
-  const anyModalOpen = replaceOpen || closeConfirmOpen || paletteOpen;
+  const anyModalOpen =
+    replaceOpen || deployOpen || autoFillTmOpen || closeConfirmOpen || paletteOpen;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -740,6 +937,8 @@ export default function App() {
       } else if (e.key === "Escape") {
         setPaletteOpen(false);
         setReplaceOpen(false);
+        setDeployOpen(false);
+        setAutoFillTmOpen(false);
         setCloseConfirmOpen(false);
       } else if (
         (e.key === "ArrowDown" || e.key === "ArrowUp") &&
@@ -756,6 +955,8 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     handleSaveLtc,
+    handleExportCsv,
+    handleImportPatch,
     handleUndo,
     handleRedo,
     handleToggleZenMode,
@@ -857,6 +1058,50 @@ export default function App() {
         },
       },
       {
+        id: "main:deploy",
+        label: "Triển khai 1 chạm vào game FM27",
+        subtitle: "Đóng gói .ltc, sao lưu bản cũ, chép vào thư mục languages & dọn cache",
+        group: "Hành động chính",
+        icon: <Gamepad2 className="h-4 w-4 text-emerald-400" />,
+        keywords: "deploy day vao game fm27 cache languages test",
+        disabled: !loaded,
+        action: () => setDeployOpen(true),
+      },
+      {
+        id: "main:autofill-tm",
+        label: "Tự điền Bộ nhớ dịch TM 100% (0 AI)",
+        subtitle: "Tự động điền mọi dòng chưa dịch khớp 100% EN từ các câu đã dịch chuẩn",
+        group: "Hành động chính",
+        icon: <DatabaseZap className="h-4 w-4 text-emerald-400" />,
+        keywords: "tm auto fill tu dien bo nho dich 100 mien phi",
+        disabled: !loaded || (stats?.untranslated ?? 0) === 0,
+        action: () => setAutoFillTmOpen(true),
+      },
+      {
+        id: "main:export-csv-filtered",
+        label: "Xuất bảng dịch Excel / CSV (đang lọc)",
+        subtitle: "Xuất bộ lọc & chủ đề hiện tại ra CSV UTF-8 BOM mở thẳng bằng Excel",
+        group: "Hành động chính",
+        icon: <FileSpreadsheet className="h-4 w-4 text-emerald-400" />,
+        keywords: "export csv excel sheets xuat bang dich",
+        disabled: !loaded,
+        action: () => {
+          void handleExportCsv(true);
+        },
+      },
+      {
+        id: "main:import-csv",
+        label: "Nhập bản dịch từ CSV / .ltf / JSON",
+        subtitle: "Cập nhật hàng loạt bản dịch từ file cộng tác viên (hỗ trợ Ctrl+Z)",
+        group: "Hành động chính",
+        icon: <Upload className="h-4 w-4 text-violet-400" />,
+        keywords: "import nhap csv excel ltf json patch",
+        disabled: !loaded,
+        action: () => {
+          void handleImportPatch();
+        },
+      },
+      {
         id: "main:batch",
         label: "Dịch hàng loạt AI",
         subtitle: "Chạy đa luồng song song · Tự xoay vòng tài khoản khi 429",
@@ -950,6 +1195,32 @@ export default function App() {
         disabled: !loaded,
         action: () => {
           setQaSubTab("consistency");
+          goToPage("qa");
+        },
+      },
+      {
+        id: "tool:ui-overflow",
+        label: "Quét tràn giao diện UI & AI Rút gọn",
+        subtitle: "Tìm nút bấm / tiêu đề dịch quá dài và nhờ AI viết gọn vừa khung",
+        group: "Công cụ AI & Chất lượng",
+        icon: <AlignHorizontalSpaceAround className="h-4 w-4 text-orange-400" />,
+        keywords: "ui overflow tran giao dien nut bam rut gon ai qa",
+        disabled: !loaded,
+        action: () => {
+          setQaSubTab("ui_overflow");
+          goToPage("qa");
+        },
+      },
+      {
+        id: "tool:deep-qa",
+        label: "Quét QA Sâu (Thẻ {...}, Sót EN, Từ điển)",
+        subtitle: "Kiểm tra thẻ định dạng, lệch xuống dòng, câu dịch nửa mùa & từ điển FM",
+        group: "Công cụ AI & Chất lượng",
+        icon: <FileCheck2 className="h-4 w-4 text-sky-400" />,
+        keywords: "deep qa sau the dinh dang brace newline sot tieng anh tu dien glossary",
+        disabled: !loaded,
+        action: () => {
+          setQaSubTab("deep_qa");
           goToPage("qa");
         },
       },
@@ -1246,6 +1517,8 @@ export default function App() {
     handleOpenAiSettings,
     handleToggleZenMode,
     handleSaveLtc,
+    handleExportCsv,
+    handleImportPatch,
     handleUndo,
     handleRedo,
     handleSelectActiveProfile,
@@ -1276,8 +1549,55 @@ export default function App() {
         onUndo={handleUndo}
         onRedo={handleRedo}
         onOpenReplace={() => setReplaceOpen(true)}
+        onOpenDeploy={() => setDeployOpen(true)}
         onRequestClose={handleRequestClose}
       />
+
+      {/* Crash-Recovery Session Restore Banner */}
+      {stats?.loaded && recoveryPrompt && (
+        <div className="animate-fade-slide flex flex-wrap items-center justify-between gap-2 bg-amber-500/14 px-4 py-2 text-xs">
+          <div className="flex items-center gap-2 text-amber-200">
+            <RotateCcw className="h-4 w-4 shrink-0 text-amber-400" />
+            <span>
+              Phát hiện bản tự lưu tạm phiên trước (lúc{" "}
+              <strong className="font-semibold text-amber-100">
+                {recoveryPrompt.saved_at}
+              </strong>
+              ):{" "}
+              {recoveryPrompt.edit_count > 0 && (
+                <strong className="font-semibold">
+                  {recoveryPrompt.edit_count.toLocaleString("vi-VN")} câu chỉnh sửa
+                </strong>
+              )}
+              {recoveryPrompt.edit_count > 0 && recoveryPrompt.batch_draft_count > 0 && " và "}
+              {recoveryPrompt.batch_draft_count > 0 && (
+                <strong className="font-semibold">
+                  {recoveryPrompt.batch_draft_count.toLocaleString("vi-VN")} bản nháp AI chưa áp dụng
+                </strong>
+              )}
+              .
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleDiscardRecovery()}
+              disabled={restoringRecovery}
+              className="rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            >
+              Bỏ qua &amp; Xóa nháp
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleRestoreRecovery()}
+              disabled={restoringRecovery}
+              className="rounded-lg bg-amber-400 px-3 py-1 text-[11px] font-semibold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
+            >
+              {restoringRecovery ? "Đang khôi phục..." : "Khôi phục ngay"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {!stats?.loaded ? (
         activePage === "settings" ? (
@@ -1294,7 +1614,9 @@ export default function App() {
               onSaveLtcAs={handleSaveLtcAs}
               onExportLtf={handleExportLtf}
               onExportJsonPatch={handleExportJsonPatch}
+              onExportCsv={handleExportCsv}
               onImportPatch={handleImportPatch}
+              onOpenDeploy={() => setDeployOpen(true)}
               onNotify={notify}
             />
           </div>
@@ -1305,6 +1627,9 @@ export default function App() {
               asPage
               terms={config?.glossary ?? []}
               onSaveTerms={handleSaveGlossary}
+              onImportedTerms={(terms) =>
+                setConfig((prev) => (prev ? { ...prev, glossary: terms } : prev))
+              }
             />
           </div>
         ) : (
@@ -1347,6 +1672,7 @@ export default function App() {
                 onSelectTopic={(t) => setTopic(t)}
                 onFixAllLegacy={handleFixAllLegacy}
                 onAddMissingKeys={handleAddMissingKeys}
+                onOpenAutoFillTm={() => setAutoFillTmOpen(true)}
               />
 
               {/* Invisible No-Border Resize Handle 1 (Sidebar <-> EntryList) */}
@@ -1377,6 +1703,8 @@ export default function App() {
                 searchScope={searchScope}
                 useRegex={useRegex}
                 caseSensitive={caseSensitive}
+                sortBy={sortBy}
+                maxEnLen={maxEnLen}
                 selectedIndex={selectedIndex}
                 revision={listRevision}
                 searchInputRef={searchInputRef}
@@ -1385,6 +1713,8 @@ export default function App() {
                 onSearchScopeChange={setSearchScope}
                 onToggleRegex={() => setUseRegex((v) => !v)}
                 onToggleCase={() => setCaseSensitive((v) => !v)}
+                onSortChange={setSortBy}
+                onMaxEnLenChange={setMaxEnLen}
                 onSelectRow={handleSelectRow}
                 onToggleBookmark={handleToggleBookmark}
                 onProvideNavigation={handleProvideNav}
@@ -1435,8 +1765,12 @@ export default function App() {
             stats={stats}
             ai={config?.ai}
             savingLtc={saving}
+            restoredDrafts={restoredDrafts}
+            onRestoredDraftsConsumed={handleConsumeRestoredDrafts}
+            onDraftsChange={handleBatchDraftsChange}
             onRunningChange={handleBatchRunningChange}
             onOpenSettings={handleOpenAiSettings}
+            onOpenAutoFillTm={() => setAutoFillTmOpen(true)}
             onApplied={handleWorkspaceMutated}
             onSaveLtc={handleSaveLtc}
             onJumpToEditor={jumpToEditorEntry}
@@ -1477,6 +1811,9 @@ export default function App() {
                 asPage
                 terms={config?.glossary ?? []}
                 onSaveTerms={handleSaveGlossary}
+                onImportedTerms={(terms) =>
+                  setConfig((prev) => (prev ? { ...prev, glossary: terms } : prev))
+                }
               />
             </div>
           )}
@@ -1496,7 +1833,9 @@ export default function App() {
                 onSaveLtcAs={handleSaveLtcAs}
                 onExportLtf={handleExportLtf}
                 onExportJsonPatch={handleExportJsonPatch}
+                onExportCsv={handleExportCsv}
                 onImportPatch={handleImportPatch}
+                onOpenDeploy={() => setDeployOpen(true)}
                 onNotify={notify}
               />
             </div>
@@ -1512,6 +1851,11 @@ export default function App() {
             <span className="hidden text-emerald-400/90 md:inline">
               • Sao lưu tự động: {config?.auto_backup ? "Bật (.bak)" : "Tắt"}
             </span>
+            {lastAutosavedAt && (
+              <span className="hidden text-sky-400/90 xl:inline">
+                • Đã tự lưu nháp phục hồi ({lastAutosavedAt.split(" ").pop()})
+              </span>
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-3 tabular-nums">
             <AiAccountSwitcher
@@ -1561,6 +1905,34 @@ export default function App() {
         onJumpToIndex={jumpToEditorEntry}
       />
 
+      <DeployGameModal
+        open={deployOpen}
+        onClose={() => setDeployOpen(false)}
+        onFlushDraft={async () => {
+          await flushDraftRef.current();
+        }}
+        onDeployed={async (_res, nextStats) => {
+          setStats(nextStats);
+          setListRevision((r) => r + 1);
+          if (selectedIndex !== null) await loadEntryDetail(selectedIndex);
+          try {
+            const cfg = await api.getConfig();
+            setConfig(cfg);
+          } catch {
+            // ignore
+          }
+        }}
+        onNotify={notify}
+      />
+
+      <AutoFillTmModal
+        open={autoFillTmOpen}
+        defaultTopic={topic}
+        onClose={() => setAutoFillTmOpen(false)}
+        onApplied={handleWorkspaceMutated}
+        onNotify={notify}
+      />
+
       {/* Unsaved Changes & Running Batch Guard Dialog */}
       {closeConfirmOpen && (
         <div
@@ -1576,14 +1948,14 @@ export default function App() {
                 ? `Còn ${stats?.modified.toLocaleString("vi-VN")} thay đổi chưa lưu và tiến trình dịch AI đang chạy`
                 : batchStatus.running
                 ? "Tiến trình dịch hàng loạt AI đang chạy nền"
-                : `Bạn còn ${stats?.modified.toLocaleString("vi-VN")} thay đổi chưa lưu vào .ltc`}
+                : hasUnsavedChanges
+                ? `Bạn còn ${stats?.modified.toLocaleString("vi-VN")} thay đổi chưa lưu vào .ltc`
+                : `Còn ${batchStatus.draftCount.toLocaleString("vi-VN")} bản nháp AI chưa áp dụng`}
             </h3>
             <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
-              {hasUnsavedChanges && batchStatus.running
-                ? "Nếu thoát ngay bây giờ, phiên dịch hàng loạt AI sẽ bị dừng đột ngột và các chỉnh sửa chưa đóng gói sẽ không được áp dụng vào game FM27."
-                : batchStatus.running
-                ? "Nếu thoát ngay bây giờ, phiên dịch hàng loạt đang chạy nền sẽ bị hủy và các bản nháp chưa áp dụng sẽ bị mất."
-                : "Nếu thoát ngay bây giờ, các chỉnh sửa chưa đóng gói sẽ không được áp dụng vào game FM27."}
+              {batchStatus.running
+                ? "Nếu thoát ngay bây giờ, phiên dịch hàng loạt đang chạy sẽ dừng lại. Các bản nháp đã nhận và chỉnh sửa của bạn đã được tự lưu tạm để khôi phục ở lần mở sau."
+                : "Bản lưu tạm phục hồi đã được tự động ghi lại — nếu thoát ngay bây giờ, lần mở app kế tiếp bạn vẫn có thể khôi phục các thay đổi & bản nháp AI này."}
             </p>
             <div className="mt-4 flex items-center justify-end gap-2">
               <button
@@ -1601,15 +1973,23 @@ export default function App() {
                       // ignore
                     }
                   }
+                  if (stats?.loaded && !recoveryPrompt) {
+                    try {
+                      await api.saveRecoverySnapshot(unappliedDraftsRef.current);
+                    } catch {
+                      // ignore
+                    }
+                  }
+                  forceClosingRef.current = true;
                   try {
-                    getCurrentWindow().close();
+                    await getCurrentWindow().close();
                   } catch {
                     window.close();
                   }
                 }}
                 className="rounded-xl bg-rose-500/18 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/28"
               >
-                {hasUnsavedChanges ? "Thoát không lưu" : "Dừng & Thoát"}
+                {hasUnsavedChanges ? "Thoát (giữ nháp)" : "Dừng & Thoát"}
               </button>
               {hasUnsavedChanges && (
                 <button
@@ -1622,8 +2002,9 @@ export default function App() {
                       }
                     }
                     await handleSaveLtc();
+                    forceClosingRef.current = true;
                     try {
-                      getCurrentWindow().close();
+                      await getCurrentWindow().close();
                     } catch {
                       window.close();
                     }

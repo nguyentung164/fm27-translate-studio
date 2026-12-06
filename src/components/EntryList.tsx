@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowUpDown,
   Regex,
   Search,
   Star,
@@ -9,7 +10,13 @@ import {
   Loader2,
 } from "lucide-react";
 import { api } from "../lib/api";
-import type { EntryRowDto, FilterKind, SearchScope, TopicKind } from "../lib/types";
+import type {
+  EntryRowDto,
+  FilterKind,
+  SearchScope,
+  SortKind,
+  TopicKind,
+} from "../lib/types";
 import { TokenText } from "./TokenText";
 
 const ROW_HEIGHT = 66;
@@ -35,6 +42,8 @@ interface EntryListProps {
   searchScope: SearchScope;
   useRegex: boolean;
   caseSensitive: boolean;
+  sortBy: SortKind;
+  maxEnLen: number;
   selectedIndex: number | null;
   revision: number;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
@@ -43,6 +52,8 @@ interface EntryListProps {
   onSearchScopeChange: (s: SearchScope) => void;
   onToggleRegex: () => void;
   onToggleCase: () => void;
+  onSortChange: (s: SortKind) => void;
+  onMaxEnLenChange: (n: number) => void;
   onSelectRow: (row: EntryRowDto, positionInList: number) => void;
   onToggleBookmark: (index: number) => void;
   onProvideNavigation: (nav: {
@@ -68,6 +79,8 @@ export const EntryList: React.FC<EntryListProps> = ({
   searchScope,
   useRegex,
   caseSensitive,
+  sortBy,
+  maxEnLen,
   selectedIndex,
   revision,
   searchInputRef,
@@ -76,6 +89,8 @@ export const EntryList: React.FC<EntryListProps> = ({
   onSearchScopeChange,
   onToggleRegex,
   onToggleCase,
+  onSortChange,
+  onMaxEnLenChange,
   onSelectRow,
   onToggleBookmark,
   onProvideNavigation,
@@ -92,7 +107,7 @@ export const EntryList: React.FC<EntryListProps> = ({
 
   const reqSeqRef = useRef(0);
   const selectedPosRef = useRef<number>(-1);
-  const queryKey = `${filter}|${topic}|${debouncedSearch}|${searchScope}|${useRegex ? 1 : 0}|${caseSensitive ? 1 : 0}`;
+  const queryKey = `${filter}|${topic}|${debouncedSearch}|${searchScope}|${useRegex ? 1 : 0}|${caseSensitive ? 1 : 0}|${sortBy}|${maxEnLen}`;
   const prevQueryKeyRef = useRef(queryKey);
 
   useEffect(() => {
@@ -131,6 +146,8 @@ export const EntryList: React.FC<EntryListProps> = ({
           topic,
           use_regex: useRegex,
           case_sensitive: caseSensitive,
+          sort_by: sortBy,
+          max_en_len: maxEnLen,
           offset,
           limit: PAGE_SIZE,
         });
@@ -147,7 +164,7 @@ export const EntryList: React.FC<EntryListProps> = ({
         if (mySeq === reqSeqRef.current) setLoading(false);
       }
     },
-    [loaded, filter, topic, debouncedSearch, searchScope, useRegex, caseSensitive]
+    [loaded, filter, topic, debouncedSearch, searchScope, useRegex, caseSensitive, sortBy, maxEnLen]
   );
 
   useEffect(() => {
@@ -192,6 +209,8 @@ export const EntryList: React.FC<EntryListProps> = ({
             topic,
             use_regex: useRegex,
             case_sensitive: caseSensitive,
+            sort_by: sortBy,
+            max_en_len: maxEnLen,
             offset: newOffset,
             limit: PAGE_SIZE,
           });
@@ -230,6 +249,8 @@ export const EntryList: React.FC<EntryListProps> = ({
       searchScope,
       useRegex,
       caseSensitive,
+      sortBy,
+      maxEnLen,
       viewportH,
       onSelectRow,
     ]
@@ -341,6 +362,53 @@ export const EntryList: React.FC<EntryListProps> = ({
             <span className="tabular-nums font-medium">
               {totalMatched.toLocaleString("vi-VN")} kết quả
             </span>
+          </div>
+        </div>
+
+        {/* Compact Sort & Max-Length Quick Filter Row */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 text-[11px]">
+          <div className="flex items-center gap-1">
+            <ArrowUpDown className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+            <select
+              value={sortBy}
+              onChange={(e) => onSortChange(e.target.value as SortKind)}
+              title="Sắp xếp danh sách chuỗi"
+              className="rounded-md bg-[var(--bg-card)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] focus:outline-none"
+            >
+              <option value="default">Thứ tự file</option>
+              <option value="en_len_asc">Ngắn → Dài (ưu tiên UI)</option>
+              <option value="en_len_desc">Dài → Ngắn</option>
+              <option value="ratio_desc">VI dài hơn EN nhiều nhất</option>
+              <option value="key_asc">Key ID tăng dần</option>
+              <option value="key_desc">Key ID giảm dần</option>
+            </select>
+          </div>
+
+          <div className="flex items-center gap-0.5">
+            {[
+              { val: 0, label: "Mọi dài" },
+              { val: 25, label: "≤25" },
+              { val: 50, label: "≤50" },
+              { val: 100, label: "≤100" },
+            ].map((opt) => (
+              <button
+                key={opt.val}
+                type="button"
+                onClick={() => onMaxEnLenChange(opt.val)}
+                title={
+                  opt.val === 0
+                    ? "Hiển thị mọi độ dài chuỗi"
+                    : `Chỉ hiện chuỗi gốc EN ≤ ${opt.val} ký tự`
+                }
+                className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums transition ${
+                  maxEnLen === opt.val
+                    ? "bg-sky-500/20 font-semibold text-sky-300"
+                    : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
 

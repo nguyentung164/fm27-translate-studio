@@ -1816,6 +1816,85 @@ pub async fn repair_broken_tokens_with_pool(
     Err(last_err)
 }
 
+/// Rewrites an overly long Vietnamese UI string into a crisp, compact label fitting FM27 UI bounds
+/// while strictly preserving every `[%...]` and `{...}` token.
+pub async fn shorten_ui_text_with_pool(
+    english: &str,
+    current_vi: &str,
+    context: &str,
+    ui_label: &str,
+    target_max_chars: usize,
+    settings: &AiSettings,
+    glossary: &[GlossaryTerm],
+) -> Result<TokenRepairOutcome, String> {
+    if english.trim().is_empty() || current_vi.trim().is_empty() {
+        return Ok(TokenRepairOutcome {
+            repaired_vi: current_vi.to_string(),
+            profile_name: String::new(),
+            qa_passed: true,
+        });
+    }
+
+    let llm_candidates = select_llm_candidates(settings);
+    if llm_candidates.is_empty() {
+        return Err(
+            "Tính năng AI Rút gọn UI cần ít nhất 1 hồ sơ LLM (Gemini, OpenAI, Codex/Claude/Gemini CLI) — Google Translate miễn phí không hỗ trợ rút gọn văn phong."
+                .into(),
+        );
+    }
+
+    let hints = match_glossary_hints(english, glossary, 8);
+    let glossary_block = format_glossary_block(&hints);
+    let ctx_section = if context.trim().is_empty() {
+        String::new()
+    } else {
+        format!("\nNgữ cảnh trong game FM27: {}", context.trim())
+    };
+
+    let system_prompt = "Bạn là chuyên gia Việt hóa giao diện UI cho Football Manager 27. Nhiệm vụ của bạn là viết lại bản dịch tiếng Việt thật ngắn gọn, tự nhiên, đúng thuật ngữ bóng đá để không bị tràn nút/tiêu đề trong game. Chỉ trả về DUY NHẤT 1 dòng tiếng Việt đã rút gọn, không giải thích, không ngoặc kép.";
+    let full_prompt = format!(
+        "{system_prompt}{glossary_block}{ctx_section}\n\nVị trí hiển thị: {ui_label}\nGiới hạn độ dài mục tiêu (không tính thẻ biến): tối đa khoảng {target_max_chars} ký tự.\n\nBản gốc tiếng Anh (EN):\n{english}\n\nBản dịch hiện tại đang quá dài (VI):\n{current_vi}\n\nYÊU CẦU BẮT BUỘC:\n1. Giữ nguyên 100% mọi thẻ biến [%...] và thẻ định dạng {{...}} chính xác từng ký tự.\n2. Rút gọn câu chữ thật súc tích, tự nhiên như giao diện game quản lý bóng đá chuyên nghiệp, cố gắng không vượt quá ~{target_max_chars} ký tự hiển thị.\n3. Chỉ xuất DUY NHẤT 1 dòng tiếng Việt, không lời dẫn hay dấu ngoặc kép."
+    );
+
+    let mut last_err = String::from("Không có hồ sơ AI nào khả dụng.");
+    for profile in &llm_candidates {
+        match run_raw_prompt_on_profile(&full_prompt, profile, system_prompt).await {
+            Ok(raw_text) => {
+                let shortened = clean_single_line_reply(&raw_text, english);
+                let qa = analyze_entry(english, &shortened);
+                {
+                    let mut rt = pool_runtime().lock().unwrap();
+                    let entry = rt.by_id.entry(profile.id.clone()).or_default();
+                    entry.used_count += 1;
+                    entry.cooldown_until_ms = 0;
+                    entry.last_error.clear();
+                }
+                return Ok(TokenRepairOutcome {
+                    repaired_vi: shortened,
+                    profile_name: profile.name.clone(),
+                    qa_passed: !qa.broken_token,
+                });
+            }
+            Err(err) => {
+                let cd_ms = if is_rate_limit_error(&err) {
+                    65_000
+                } else {
+                    15_000
+                };
+                {
+                    let mut rt = pool_runtime().lock().unwrap();
+                    let entry = rt.by_id.entry(profile.id.clone()).or_default();
+                    entry.cooldown_until_ms = now_ms() + cd_ms;
+                    entry.last_error = err.clone();
+                }
+                last_err = format!("[{}] {}", profile.name, err);
+            }
+        }
+    }
+
+    Err(last_err)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

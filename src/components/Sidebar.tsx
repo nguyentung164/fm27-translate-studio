@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Code2,
   Compass,
+  DatabaseZap,
   Edit3,
   FilePlus2,
   Globe2,
@@ -32,6 +33,7 @@ interface SidebarProps {
   onSelectTopic: (t: TopicKind) => void;
   onFixAllLegacy: () => void;
   onAddMissingKeys: () => void;
+  onOpenAutoFillTm: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -43,6 +45,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectTopic,
   onFixAllLegacy,
   onAddMissingKeys,
+  onOpenAutoFillTm,
 }) => {
   const [topicsOpen, setTopicsOpen] = useState(true);
   const total = stats?.total ?? 0;
@@ -123,61 +126,72 @@ export const Sidebar: React.FC<SidebarProps> = ({
     id: TopicKind;
     label: string;
     count: number;
+    translatedCount: number;
     icon: React.ReactNode;
   }[] = [
     {
       id: "all",
       label: "Tất cả chủ đề",
       count: total,
+      translatedCount: translated,
       icon: <Compass className="h-3.5 w-3.5 text-[var(--text-muted)]" />,
     },
     {
       id: "transfer",
       label: "Chuyển nhượng & HĐ",
       count: stats?.topic_counts?.transfer ?? 0,
+      translatedCount: stats?.topic_translated_counts?.transfer ?? 0,
       icon: <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-400" />,
     },
     {
       id: "media",
       label: "Họp báo & Tin tức",
       count: stats?.topic_counts?.media ?? 0,
+      translatedCount: stats?.topic_translated_counts?.media ?? 0,
       icon: <Mic className="h-3.5 w-3.5 text-sky-400" />,
     },
     {
       id: "match",
       label: "Trận đấu & Chiến thuật",
       count: stats?.topic_counts?.match ?? 0,
+      translatedCount: stats?.topic_translated_counts?.match ?? 0,
       icon: <Trophy className="h-3.5 w-3.5 text-amber-400" />,
     },
     {
       id: "squad",
       label: "Cầu thủ & Đào tạo trẻ",
       count: stats?.topic_counts?.squad ?? 0,
+      translatedCount: stats?.topic_translated_counts?.squad ?? 0,
       icon: <Users className="h-3.5 w-3.5 text-violet-400" />,
     },
     {
       id: "ui",
       label: "Giao diện & Menu",
       count: stats?.topic_counts?.ui ?? 0,
+      translatedCount: stats?.topic_translated_counts?.ui ?? 0,
       icon: <Monitor className="h-3.5 w-3.5 text-cyan-400" />,
     },
     {
       id: "club",
       label: "CLB & Giải đấu",
       count: stats?.topic_counts?.club ?? 0,
+      translatedCount: stats?.topic_translated_counts?.club ?? 0,
       icon: <Shield className="h-3.5 w-3.5 text-orange-400" />,
     },
     {
       id: "other",
       label: "Khác",
       count: stats?.topic_counts?.other ?? 0,
+      translatedCount: stats?.topic_translated_counts?.other ?? 0,
       icon: <Tag className="h-3.5 w-3.5 text-slate-400" />,
     },
   ];
 
   const hasQuickFixes =
     Boolean(stats?.loaded) &&
-    ((stats?.missing_from_ltc ?? 0) > 0 || (stats?.legacy_male_tags ?? 0) > 0);
+    ((stats?.untranslated ?? 0) > 0 ||
+      (stats?.missing_from_ltc ?? 0) > 0 ||
+      (stats?.legacy_male_tags ?? 0) > 0);
 
   return (
     <aside
@@ -304,29 +318,68 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <nav className="animate-fade-slide space-y-0.5">
               {topicItems.map((item) => {
                 const active = activeTopic === item.id;
+                const topicPct =
+                  item.count > 0 ? Math.round((item.translatedCount / item.count) * 100) : 100;
+                const showTopicBar = item.id !== "all" && item.count > 0;
                 return (
                   <button
                     key={item.id}
                     onClick={() => onSelectTopic(item.id)}
-                    className={`group relative flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-xs transition-all ${
+                    title={
+                      showTopicBar
+                        ? `${item.label}: đã dịch ${item.translatedCount.toLocaleString("vi-VN")} / ${item.count.toLocaleString("vi-VN")} (${topicPct}%)`
+                        : item.label
+                    }
+                    className={`group relative flex w-full flex-col rounded-lg px-2 py-1 text-left text-xs transition-all ${
                       active
                         ? "bg-sky-500/14 font-semibold text-[var(--text-primary)]"
                         : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className="shrink-0 opacity-90">{item.icon}</span>
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    <span
-                      className={`tabular-nums ml-1.5 shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                        active
-                          ? "bg-sky-500/20 text-sky-300"
-                          : "bg-slate-500/10 text-[var(--text-muted)]"
-                      }`}
-                    >
-                      {item.count.toLocaleString("vi-VN")}
-                    </span>
+                    <div className="flex w-full items-center justify-between gap-1">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="shrink-0 opacity-90">{item.icon}</span>
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1">
+                        {showTopicBar && (
+                          <span
+                            className={`tabular-nums text-[10px] font-semibold ${
+                              topicPct >= 99
+                                ? "text-emerald-400"
+                                : topicPct >= 80
+                                ? "text-sky-300"
+                                : "text-amber-300"
+                            }`}
+                          >
+                            {topicPct}%
+                          </span>
+                        )}
+                        <span
+                          className={`tabular-nums rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                            active
+                              ? "bg-sky-500/20 text-sky-300"
+                              : "bg-slate-500/10 text-[var(--text-muted)]"
+                          }`}
+                        >
+                          {item.count.toLocaleString("vi-VN")}
+                        </span>
+                      </span>
+                    </div>
+                    {showTopicBar && (
+                      <div className="mt-1 h-[2px] w-full overflow-hidden rounded-full bg-slate-500/16">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            topicPct >= 99
+                              ? "bg-emerald-400"
+                              : topicPct >= 80
+                              ? "bg-sky-400"
+                              : "bg-amber-400"
+                          }`}
+                          style={{ width: `${Math.min(100, topicPct)}%` }}
+                        />
+                      </div>
+                    )}
                   </button>
                 );
               })}
@@ -340,6 +393,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               Xử lý nhanh 1 chạm
             </div>
+
+            {stats.untranslated > 0 && (
+              <button
+                type="button"
+                onClick={onOpenAutoFillTm}
+                title="Tự điền tất cả dòng chưa dịch trùng khớp 100% EN từ các câu đã dịch (miễn phí, 0 token AI)"
+                className="flex w-full items-center justify-between gap-2 rounded-lg bg-emerald-500/12 px-2 py-1.5 text-left text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <DatabaseZap className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Tự điền TM 100%</span>
+                </span>
+                <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px]">
+                  0 AI
+                </span>
+              </button>
+            )}
 
             {stats.missing_from_ltc > 0 && (
               <button

@@ -4,13 +4,16 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  Download,
   Loader2,
   Pencil,
   Plus,
   Search,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
+import { api } from "../lib/api";
 import type { GlossaryTerm } from "../lib/types";
 
 interface GlossaryModalProps {
@@ -19,6 +22,7 @@ interface GlossaryModalProps {
   terms: GlossaryTerm[];
   onClose?: () => void;
   onSaveTerms: (terms: GlossaryTerm[]) => Promise<void>;
+  onImportedTerms?: (terms: GlossaryTerm[]) => void;
 }
 
 export const GlossaryModal: React.FC<GlossaryModalProps> = ({
@@ -27,6 +31,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
   terms,
   onClose,
   onSaveTerms,
+  onImportedTerms,
 }) => {
   const [q, setQ] = useState("");
   const [catFilter, setCatFilter] = useState("Tất cả");
@@ -198,6 +203,39 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
     }
   };
 
+  const handleExportGlossary = async () => {
+    const path = await api.pickExportGlossaryPath("fm27_glossary.json");
+    if (!path) return;
+    try {
+      const count = await api.exportGlossaryFile(path);
+      showFeedback("success", `Đã xuất ${count} thuật ngữ ra file từ điển`);
+    } catch (err) {
+      showFeedback("error", `Xuất từ điển thất bại: ${String(err)}`);
+    }
+  };
+
+  const handleImportGlossary = async () => {
+    const path = await api.pickImportGlossaryPath();
+    if (!path) return;
+    setSaving(true);
+    try {
+      const res = await api.importGlossaryFile(path, false);
+      if (onImportedTerms) {
+        onImportedTerms(res.terms);
+      } else {
+        await onSaveTerms(res.terms);
+      }
+      showFeedback(
+        "success",
+        `Đã gộp từ điển: +${res.added} mới, ${res.updated} cập nhật (tổng ${res.total})`
+      );
+    } catch (err) {
+      showFeedback("error", `Nhập từ điển thất bại: ${String(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const feedbackBadge = saving ? (
     <span className="flex items-center gap-1.5 rounded-xl bg-sky-500/16 px-2.5 py-1 text-[11px] font-medium text-sky-300">
       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -248,8 +286,28 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {feedbackBadge}
+            <button
+              type="button"
+              onClick={() => void handleImportGlossary()}
+              disabled={saving}
+              title="Nhập & gộp Từ điển FM từ file .json hoặc .csv (Excel)"
+              className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+            >
+              <Upload className="h-3.5 w-3.5 text-violet-400" />
+              <span>Nhập .json/.csv</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportGlossary()}
+              disabled={saving || terms.length === 0}
+              title="Xuất Từ điển FM sang file .json hoặc .csv để chia sẻ / tái sử dụng"
+              className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+            >
+              <Download className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Xuất .json/.csv</span>
+            </button>
             {!asPage && (
               <button
                 onClick={onClose}

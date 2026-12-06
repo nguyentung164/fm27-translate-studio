@@ -10,21 +10,31 @@ import type {
   BatchActionResultDto,
   CliToolStatus,
   ConsistencyGroupDto,
+  DeepQaScanDto,
+  DeployInfoDto,
+  DeployResultDto,
   DetectedPaths,
   EntryDetailDto,
   FilterKind,
+  GlossaryImportResultDto,
   GlossaryTerm,
   PatchAnalysisDto,
+  PersistedBatchDraft,
   PolishResultDto,
   ProfileStatusDto,
   QaReport,
   QueryParams,
   QueryResultDto,
+  RecoverySummaryDto,
   ReplacePreviewDto,
+  RestoreRecoveryResultDto,
   SaveResultDto,
+  TmAutoFillPreviewDto,
   TmMatchDto,
   TokenRepairProposalDto,
   TopicKind,
+  UiOverflowScanDto,
+  UiShortenResultDto,
   UndoRedoResultDto,
   UpdateResultDto,
   WorkspaceStats,
@@ -89,6 +99,12 @@ export const api = {
     invoke<SaveResultDto>("save_ltc_file", { targetPath: targetPath ?? null }),
   exportLtf: (path: string) => invoke<number>("export_ltf_file", { path }),
   exportJsonPatch: (path: string) => invoke<number>("export_json_patch", { path }),
+  exportCsv: (path: string, filter?: FilterKind, topic?: TopicKind) =>
+    invoke<number>("export_csv_file", {
+      path,
+      filter: filter ?? "all",
+      topic: topic ?? "all",
+    }),
   importTranslations: (path: string) =>
     invoke<BatchActionResultDto>("import_translations", { path }),
   getConfig: () => invoke<AppConfig>("get_config"),
@@ -100,6 +116,10 @@ export const api = {
     invoke<AppConfig>("set_pool_options", { autoRotate, roundRobin }),
   saveGlossary: (terms: GlossaryTerm[]) =>
     invoke<GlossaryTerm[]>("save_glossary", { terms }),
+  exportGlossaryFile: (path: string) =>
+    invoke<number>("export_glossary_file", { path }),
+  importGlossaryFile: (path: string, replace = false) =>
+    invoke<GlossaryImportResultDto>("import_glossary_file", { path, replace }),
   detectCliTools: () => invoke<CliToolStatus[]>("detect_cli_tools"),
   getAiProfilesStatus: () => invoke<ProfileStatusDto[]>("get_ai_profiles_status"),
   createAiProfileDir: (provider: string, profileId: string) =>
@@ -115,6 +135,8 @@ export const api = {
   aiTranslateEntry: (index: number) =>
     invoke<AiTranslateResultDto>("ai_translate_entry", { index }),
   cancelBatchTranslate: () => invoke<void>("cancel_batch_translate"),
+  pauseBatchTranslate: () => invoke<void>("pause_batch_translate"),
+  resumeBatchTranslate: () => invoke<void>("resume_batch_translate"),
   runBatchTranslate: (
     filter: FilterKind,
     limit: number,
@@ -177,6 +199,46 @@ export const api = {
   deleteBackup: (backupPath: string) =>
     invoke<void>("delete_backup", { backupPath }),
 
+  // Session Crash Recovery
+  saveRecoverySnapshot: (batchDrafts: PersistedBatchDraft[]) =>
+    invoke<string>("save_recovery_snapshot", { batchDrafts }),
+  checkRecoverySnapshot: () =>
+    invoke<RecoverySummaryDto>("check_recovery_snapshot"),
+  restoreRecoverySnapshot: () =>
+    invoke<RestoreRecoveryResultDto>("restore_recovery_snapshot"),
+  discardRecoverySnapshot: () => invoke<void>("discard_recovery_snapshot"),
+
+  // 1-Click Deploy to FM27 Game
+  getDeployInfo: () => invoke<DeployInfoDto>("get_deploy_info"),
+  setGameDeployDir: (dir: string | null) =>
+    invoke<AppConfig>("set_game_deploy_dir", { dir }),
+  deployToGame: (targetDir: string | null, clearCache: boolean) =>
+    invoke<DeployResultDto>("deploy_to_game", { targetDir, clearCache }),
+  openPathInExplorer: (path: string) =>
+    invoke<void>("open_path_in_explorer", { path }),
+
+  // Exact 100% TM Auto-Fill
+  previewAutoFillTm: (topic: TopicKind = "all") =>
+    invoke<TmAutoFillPreviewDto>("preview_auto_fill_tm", { topic }),
+  applyAutoFillTm: (topic: TopicKind = "all") =>
+    invoke<BatchActionResultDto>("apply_auto_fill_tm", { topic }),
+
+  // UI Overflow & Deep QA Scanners
+  scanUiOverflow: (
+    kindFilter = "all",
+    riskFilter = "all",
+    maxItems = 250
+  ) =>
+    invoke<UiOverflowScanDto>("scan_ui_overflow", {
+      kindFilter,
+      riskFilter,
+      maxItems,
+    }),
+  aiShortenUiEntry: (index: number) =>
+    invoke<UiShortenResultDto>("ai_shorten_ui_entry", { index }),
+  scanDeepQa: (category = "all", maxItems = 250) =>
+    invoke<DeepQaScanDto>("scan_deep_qa", { category, maxItems }),
+
   // Native File Dialogs
   pickLtcFile: async () => {
     const res = await open({
@@ -216,11 +278,42 @@ export const api = {
     });
     return typeof res === "string" ? res : null;
   },
+  pickExportCsvPath: async (defaultName?: string) => {
+    const res = await save({
+      title: "Xuất bảng dịch Excel / CSV (.csv)",
+      defaultPath: defaultName,
+      filters: [{ name: "CSV UTF-8 (Excel / Sheets)", extensions: ["csv"] }],
+    });
+    return typeof res === "string" ? res : null;
+  },
   pickImportFile: async () => {
     const res = await open({
-      title: "Nhập bản dịch từ .ltf, .zip hoặc JSON Patch",
+      title: "Nhập bản dịch từ CSV, .ltf, .zip hoặc JSON Patch",
       filters: [
-        { name: "FM Translation / Patch", extensions: ["json", "ltf", "ltf1", "zip"] },
+        {
+          name: "FM Translation / CSV / Patch",
+          extensions: ["csv", "json", "ltf", "ltf1", "zip"],
+        },
+      ],
+    });
+    return typeof res === "string" ? res : null;
+  },
+  pickExportGlossaryPath: async (defaultName?: string) => {
+    const res = await save({
+      title: "Xuất Từ điển FM (.json hoặc .csv)",
+      defaultPath: defaultName ?? "fm27_glossary.json",
+      filters: [
+        { name: "Glossary JSON", extensions: ["json"] },
+        { name: "Glossary CSV (Excel)", extensions: ["csv"] },
+      ],
+    });
+    return typeof res === "string" ? res : null;
+  },
+  pickImportGlossaryPath: async () => {
+    const res = await open({
+      title: "Nhập Từ điển FM (.json hoặc .csv)",
+      filters: [
+        { name: "Glossary JSON / CSV", extensions: ["json", "csv"] },
       ],
     });
     return typeof res === "string" ? res : null;

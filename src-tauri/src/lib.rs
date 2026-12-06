@@ -1,10 +1,12 @@
 mod backup;
 mod consistency;
+mod csv_io;
 mod glossary;
 mod ltc;
 mod ltf;
 mod patch_merger;
 mod qa;
+mod recovery;
 mod store;
 mod translate;
 
@@ -13,19 +15,32 @@ use crate::backup::{
     list_backups_for_ltc, BackupDiffDto, BackupEntryDto,
 };
 use crate::consistency::{scan_consistency as scan_consistency_groups, ConsistencyGroupDto};
-use crate::glossary::GlossaryTerm;
+use crate::glossary::{
+    export_glossary_to_file, import_glossary_from_file, merge_glossary_terms,
+    GlossaryImportResultDto, GlossaryTerm,
+};
 use crate::patch_merger::{analyze_patch, build_patch_apply_plan, PatchAnalysisDto};
-use crate::qa::{render_live_preview, upgrade_legacy_male_tags};
+use crate::qa::{
+    analyze_ui_context, render_live_preview, scan_deep_qa as run_deep_qa_scan,
+    scan_ui_overflow as run_ui_overflow_scan, upgrade_legacy_male_tags, DeepQaScanDto,
+    UiOverflowScanDto,
+};
+use crate::recovery::{
+    clear_recovery_edits_keep_drafts, delete_recovery_snapshot, load_recovery_snapshot,
+    write_recovery_snapshot, PersistedBatchDraft, RecoverySummaryDto,
+};
 use crate::store::{
-    detect_fm27_paths, save_app_config, AppConfig, AppState, DetectedPaths, EntryDetailDto,
-    QueryParams, QueryResultDto, ReplacePreviewDto, TmMatchDto, WorkspaceStats,
+    detect_fm27_paths, open_path_in_explorer as open_explorer_path, save_app_config, AppConfig,
+    AppState, DeployInfoDto, DeployResultDto, DetectedPaths, EntryDetailDto, QueryParams,
+    QueryResultDto, ReplacePreviewDto, TmAutoFillPreviewDto, TmMatchDto, WorkspaceStats,
 };
 use crate::translate::{
     clear_profile_cooldown, create_isolated_profile_dir, detect_subscription_clis,
     get_profiles_status, launch_cli_login_terminal, launch_install_cli_terminal,
     pick_worker_profile_ids, polish_entry_with_pool, repair_broken_tokens_with_pool,
-    translate_chunk_for_worker, translate_with_pool_glossary, translate_with_single_profile,
-    AiProfile, AiSettings, AiTranslateResultDto, CliToolStatus, PolishResultDto, ProfileStatusDto,
+    shorten_ui_text_with_pool, translate_chunk_for_worker, translate_with_pool_glossary,
+    translate_with_single_profile, AiProfile, AiSettings, AiTranslateResultDto, CliToolStatus,
+    PolishResultDto, ProfileStatusDto,
 };
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
@@ -39,9 +54,32 @@ fn batch_cancel_flag() -> &'static AtomicBool {
     FLAG.get_or_init(|| AtomicBool::new(false))
 }
 
+fn batch_pause_flag() -> &'static AtomicBool {
+    static FLAG: OnceLock<AtomicBool> = OnceLock::new();
+    FLAG.get_or_init(|| AtomicBool::new(false))
+}
+
 fn token_repair_cancel_flag() -> &'static AtomicBool {
     static FLAG: OnceLock<AtomicBool> = OnceLock::new();
     FLAG.get_or_init(|| AtomicBool::new(false))
+}
+
+#[derive(Serialize)]
+struct RestoreRecoveryResultDto {
+    restored_edits: usize,
+    batch_drafts: Vec<PersistedBatchDraft>,
+    stats: WorkspaceStats,
+}
+
+#[derive(Serialize)]
+struct UiShortenResultDto {
+    shortened_vi: String,
+    profile_name: String,
+    qa_passed: bool,
+    en_len: usize,
+    vi_len: usize,
+    ratio_pct: u32,
+    overflow_risk: String,
 }
 
 #[derive(Serialize)]
@@ -341,12 +379,28 @@ fn save_ltc_file(
 ) -> Result<SaveResultDto, String> {
     let mut ws = write_ws(&state);
     let (saved_path, backup_path) = ws.save_ltc(target_path.as_deref())?;
+    clear_recovery_edits_keep_drafts(&saved_path);
     let stats = ws.stats();
     Ok(SaveResultDto {
         saved_path,
         backup_path,
         stats,
     })
+}
+
+#[tauri::command]
+fn export_csv_file(
+    path: String,
+    filter: Option<String>,
+    topic: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<usize, String> {
+    let ws = read_ws(&state);
+    ws.export_csv(
+        &path,
+        filter.as_deref().unwrap_or("all"),
+        topic.as_deref().unwrap_or("all"),
+    )
 }
 
 #[tauri::command]
@@ -503,6 +557,17 @@ async fn ai_translate_entry(
 #[tauri::command]
 fn cancel_batch_translate() {
     batch_cancel_flag().store(true, Ordering::SeqCst);
+    batch_pause_flag().store(false, Ordering::SeqCst);
+}
+
+#[tauri::command]
+fn pause_batch_translate() {
+    batch_pause_flag().store(true, Ordering::SeqCst);
+}
+
+#[tauri::command]
+fn resume_batch_translate() {
+    batch_pause_flag().store(false, Ordering::SeqCst);
 }
 
 #[tauri::command]
@@ -518,6 +583,7 @@ async fn run_batch_translate(
     state: State<'_, AppState>,
 ) -> Result<BatchActionResultDto, String> {
     batch_cancel_flag().store(false, Ordering::SeqCst);
+    batch_pause_flag().store(false, Ordering::SeqCst);
 
     let (targets, meta_lookup, ai, glossary) = {
         let ws = read_ws(&state);
@@ -588,6 +654,39 @@ async fn run_batch_translate(
                 .unwrap_or_default();
 
             loop {
+                if batch_cancel_flag().load(Ordering::SeqCst) {
+                    break;
+                }
+                let mut emitted_paused = false;
+                while batch_pause_flag().load(Ordering::SeqCst) {
+                    if batch_cancel_flag().load(Ordering::SeqCst) {
+                        break;
+                    }
+                    if !emitted_paused {
+                        emitted_paused = true;
+                        let _ = app_c.emit(
+                            "batch-translate-progress",
+                            BatchProgressEvent {
+                                done: done_c.load(Ordering::SeqCst),
+                                total,
+                                succeeded: succ_c.load(Ordering::SeqCst),
+                                failed: fail_c.load(Ordering::SeqCst),
+                                active_profile: initial_profile_name.clone(),
+                                rotated_note: None,
+                                last_key_id: None,
+                                last_vi: None,
+                                last_error: None,
+                                finished: false,
+                                cancelled: false,
+                                worker_id,
+                                worker_profile: initial_profile_name.clone(),
+                                worker_state: "paused".to_string(),
+                                new_items: Vec::new(),
+                            },
+                        );
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(160)).await;
+                }
                 if batch_cancel_flag().load(Ordering::SeqCst) {
                     break;
                 }
@@ -1114,6 +1213,273 @@ fn delete_backup(backup_path: String, state: State<'_, AppState>) -> Result<(), 
     delete_backup_file(&ws.ltc_path, &backup_path)
 }
 
+#[tauri::command]
+fn save_recovery_snapshot(
+    batch_drafts: Vec<PersistedBatchDraft>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let (ltc_path, edits) = {
+        let ws = read_ws(&state);
+        if !ws.loaded {
+            return Ok(String::new());
+        }
+        (ws.ltc_path.clone(), ws.collect_modified_edits())
+    };
+    write_recovery_snapshot(&ltc_path, edits, batch_drafts)
+}
+
+#[tauri::command]
+fn check_recovery_snapshot(state: State<'_, AppState>) -> RecoverySummaryDto {
+    let ws = read_ws(&state);
+    if !ws.loaded {
+        return RecoverySummaryDto {
+            exists: false,
+            saved_at: String::new(),
+            edit_count: 0,
+            batch_draft_count: 0,
+        };
+    }
+    let Some(snap) = load_recovery_snapshot(&ws.ltc_path) else {
+        return RecoverySummaryDto {
+            exists: false,
+            saved_at: String::new(),
+            edit_count: 0,
+            batch_draft_count: 0,
+        };
+    };
+    let effective_edits = snap
+        .edits
+        .iter()
+        .filter(|(kid, vi)| {
+            ws.key_to_index
+                .get(kid)
+                .and_then(|&idx| ws.entries.get(idx))
+                .map(|e| e.vietnamese != *vi)
+                .unwrap_or(false)
+        })
+        .count();
+    let effective_drafts = snap.batch_drafts.iter().filter(|d| !d.applied).count();
+    if effective_edits == 0 && effective_drafts == 0 {
+        let _ = delete_recovery_snapshot(&ws.ltc_path);
+        return RecoverySummaryDto {
+            exists: false,
+            saved_at: String::new(),
+            edit_count: 0,
+            batch_draft_count: 0,
+        };
+    }
+    RecoverySummaryDto {
+        exists: true,
+        saved_at: snap.saved_at,
+        edit_count: effective_edits,
+        batch_draft_count: effective_drafts,
+    }
+}
+
+#[tauri::command]
+fn restore_recovery_snapshot(
+    state: State<'_, AppState>,
+) -> Result<RestoreRecoveryResultDto, String> {
+    let mut ws = write_ws(&state);
+    if !ws.loaded {
+        return Err("Chưa mở file .ltc nào.".into());
+    }
+    let snap = load_recovery_snapshot(&ws.ltc_path)
+        .ok_or_else(|| "Không tìm thấy bản lưu tạm để khôi phục.".to_string())?;
+
+    let mut updates: Vec<(usize, String)> = Vec::new();
+    for (kid, vi) in snap.edits {
+        if let Some(&idx) = ws.key_to_index.get(&kid) {
+            if ws.entries[idx].vietnamese != vi {
+                updates.push((idx, vi));
+            }
+        }
+    }
+    let restored_edits = ws.apply_batch_translations(
+        updates,
+        "Khôi phục phiên làm việc ({count} dòng)".to_string(),
+    );
+
+    let mut resolved_drafts = Vec::new();
+    for mut d in snap.batch_drafts {
+        if d.applied {
+            continue;
+        }
+        if let Some(&idx) = ws.key_to_index.get(&d.key_id) {
+            d.index = idx;
+            resolved_drafts.push(d);
+        }
+    }
+
+    let stats = ws.stats();
+    Ok(RestoreRecoveryResultDto {
+        restored_edits,
+        batch_drafts: resolved_drafts,
+        stats,
+    })
+}
+
+#[tauri::command]
+fn discard_recovery_snapshot(state: State<'_, AppState>) -> Result<(), String> {
+    let ws = read_ws(&state);
+    delete_recovery_snapshot(&ws.ltc_path)
+}
+
+#[tauri::command]
+fn get_deploy_info(state: State<'_, AppState>) -> DeployInfoDto {
+    let ws = read_ws(&state);
+    ws.detect_deploy_info()
+}
+
+#[tauri::command]
+fn set_game_deploy_dir(
+    dir: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<AppConfig, String> {
+    let mut ws = write_ws(&state);
+    ws.config.game_deploy_dir = dir.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    save_app_config(&ws.config)?;
+    Ok(ws.config.clone())
+}
+
+#[tauri::command]
+fn deploy_to_game(
+    target_dir: Option<String>,
+    clear_cache: bool,
+    state: State<'_, AppState>,
+) -> Result<DeployResultDto, String> {
+    let mut ws = write_ws(&state);
+    let res = ws.deploy_to_game(target_dir.as_deref(), clear_cache)?;
+    clear_recovery_edits_keep_drafts(&ws.ltc_path);
+    Ok(res)
+}
+
+#[tauri::command]
+fn open_path_in_explorer(path: String) -> Result<(), String> {
+    open_explorer_path(&path)
+}
+
+#[tauri::command]
+fn preview_auto_fill_tm(
+    topic: Option<String>,
+    state: State<'_, AppState>,
+) -> TmAutoFillPreviewDto {
+    let ws = read_ws(&state);
+    ws.preview_auto_fill_tm(topic.as_deref().unwrap_or("all"), 60)
+}
+
+#[tauri::command]
+fn apply_auto_fill_tm(
+    topic: Option<String>,
+    state: State<'_, AppState>,
+) -> BatchActionResultDto {
+    let mut ws = write_ws(&state);
+    let affected = ws.apply_auto_fill_tm(topic.as_deref().unwrap_or("all"));
+    let stats = ws.stats();
+    BatchActionResultDto { affected, stats }
+}
+
+#[tauri::command]
+fn scan_ui_overflow(
+    kind_filter: Option<String>,
+    risk_filter: Option<String>,
+    max_items: Option<usize>,
+    state: State<'_, AppState>,
+) -> UiOverflowScanDto {
+    let ws = read_ws(&state);
+    run_ui_overflow_scan(
+        &ws.entries,
+        kind_filter.as_deref().unwrap_or("all"),
+        risk_filter.as_deref().unwrap_or("all"),
+        max_items.unwrap_or(250),
+    )
+}
+
+#[tauri::command]
+async fn ai_shorten_ui_entry(
+    index: usize,
+    state: State<'_, AppState>,
+) -> Result<UiShortenResultDto, String> {
+    let (english, current_vi, comment, ui_label, target_max_chars, ai, glossary) = {
+        let ws = read_ws(&state);
+        let e = ws
+            .entries
+            .get(index)
+            .ok_or_else(|| format!("Không tìm thấy dòng #{index}."))?;
+        let rep = analyze_ui_context(&e.english, &e.vietnamese, &e.comment);
+        let target_max = match rep.kind.as_str() {
+            "button" => ((rep.en_len * 135) / 100).max(rep.en_len + 4).max(10),
+            "headline" => ((rep.en_len * 130) / 100).max(rep.en_len + 6).max(20),
+            _ => ((rep.en_len * 135) / 100).max(rep.en_len + 8).max(24),
+        };
+        (
+            e.english.clone(),
+            e.vietnamese.clone(),
+            e.comment.clone(),
+            rep.label,
+            target_max,
+            ws.config.ai.clone(),
+            ws.config.glossary.clone(),
+        )
+    };
+
+    let outcome = shorten_ui_text_with_pool(
+        &english,
+        &current_vi,
+        &comment,
+        &ui_label,
+        target_max_chars,
+        &ai,
+        &glossary,
+    )
+    .await?;
+    let next_ui = analyze_ui_context(&english, &outcome.repaired_vi, &comment);
+    Ok(UiShortenResultDto {
+        shortened_vi: outcome.repaired_vi,
+        profile_name: outcome.profile_name,
+        qa_passed: outcome.qa_passed,
+        en_len: next_ui.en_len,
+        vi_len: next_ui.vi_len,
+        ratio_pct: next_ui.ratio_pct,
+        overflow_risk: next_ui.overflow_risk,
+    })
+}
+
+#[tauri::command]
+fn scan_deep_qa(
+    category: Option<String>,
+    max_items: Option<usize>,
+    state: State<'_, AppState>,
+) -> DeepQaScanDto {
+    let ws = read_ws(&state);
+    run_deep_qa_scan(
+        &ws.entries,
+        &ws.config.glossary,
+        category.as_deref().unwrap_or("all"),
+        max_items.unwrap_or(250),
+    )
+}
+
+#[tauri::command]
+fn export_glossary_file(path: String, state: State<'_, AppState>) -> Result<usize, String> {
+    let ws = read_ws(&state);
+    export_glossary_to_file(&ws.config.glossary, Path::new(&path))
+}
+
+#[tauri::command]
+fn import_glossary_file(
+    path: String,
+    replace: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<GlossaryImportResultDto, String> {
+    let incoming = import_glossary_from_file(Path::new(&path))?;
+    let mut ws = write_ws(&state);
+    let merged = merge_glossary_terms(&ws.config.glossary, incoming, replace.unwrap_or(false));
+    ws.config.glossary = merged.terms.clone();
+    save_app_config(&ws.config)?;
+    Ok(merged)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1140,12 +1506,15 @@ pub fn run() {
             save_ltc_file,
             export_ltf_file,
             export_json_patch,
+            export_csv_file,
             import_translations,
             get_config,
             save_settings,
             set_active_profile,
             set_pool_options,
             save_glossary,
+            export_glossary_file,
+            import_glossary_file,
             detect_cli_tools,
             get_ai_profiles_status,
             create_ai_profile_dir,
@@ -1155,6 +1524,8 @@ pub fn run() {
             test_profile_translate,
             ai_translate_entry,
             cancel_batch_translate,
+            pause_batch_translate,
+            resume_batch_translate,
             run_batch_translate,
             apply_batch_drafts,
             check_qa_text,
@@ -1170,6 +1541,19 @@ pub fn run() {
             diff_backup,
             restore_backup,
             delete_backup,
+            save_recovery_snapshot,
+            check_recovery_snapshot,
+            restore_recovery_snapshot,
+            discard_recovery_snapshot,
+            get_deploy_info,
+            set_game_deploy_dir,
+            deploy_to_game,
+            open_path_in_explorer,
+            preview_auto_fill_tm,
+            apply_auto_fill_tm,
+            scan_ui_overflow,
+            ai_shorten_ui_entry,
+            scan_deep_qa,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -10,12 +10,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Cpu,
+  DatabaseZap,
   Edit3,
   Layers,
   LayoutGrid,
   LayoutList,
   Loader2,
   MessageSquare,
+  Pause,
   Play,
   RefreshCw,
   RotateCcw,
@@ -40,6 +42,7 @@ import type {
   BatchDraftItemDto,
   BatchProgressEvent,
   FilterKind,
+  PersistedBatchDraft,
   QaReport,
   TopicKind,
   WorkspaceStats,
@@ -53,8 +56,12 @@ interface BatchStudioPageProps {
   stats: WorkspaceStats | null;
   ai: AiSettings | undefined;
   savingLtc?: boolean;
+  restoredDrafts?: PersistedBatchDraft[] | null;
+  onRestoredDraftsConsumed?: () => void;
+  onDraftsChange?: (unappliedDrafts: PersistedBatchDraft[]) => void;
   onRunningChange: (running: boolean, draftCount: number) => void;
   onOpenSettings: () => void;
+  onOpenAutoFillTm?: () => void;
   onApplied: (affected: number, nextStats: WorkspaceStats) => Promise<void>;
   onSaveLtc?: () => void;
   onJumpToEditor: (index: number) => void;
@@ -168,6 +175,13 @@ function formatWorkerState(state: string): {
       badgeCls: "bg-emerald-500/16 text-emerald-300",
     };
   }
+  if (s === "paused") {
+    return {
+      label: "Tạm dừng",
+      dotCls: "bg-sky-400",
+      badgeCls: "bg-sky-500/18 text-sky-300",
+    };
+  }
   if (s === "cancelled" || s === "stopped") {
     return {
       label: "Đã dừng",
@@ -224,8 +238,12 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
   stats,
   ai,
   savingLtc = false,
+  restoredDrafts,
+  onRestoredDraftsConsumed,
+  onDraftsChange,
   onRunningChange,
   onOpenSettings,
+  onOpenAutoFillTm,
   onApplied,
   onSaveLtc,
   onJumpToEditor,
@@ -244,6 +262,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
   const [reviewBeforeApply, setReviewBeforeApply] = useState<boolean>(true);
 
   const [running, setRunning] = useState<boolean>(false);
+  const [paused, setPaused] = useState<boolean>(false);
   const [stopping, setStopping] = useState<boolean>(false);
   const [applying, setApplying] = useState<boolean>(false);
   const [progress, setProgress] = useState<BatchProgressEvent | null>(null);
@@ -307,6 +326,36 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
       setTargetTopic(activeTopic);
     }
   }, [activeTopic, running]);
+
+  // Hydrate recovered batch drafts when session recovery is restored
+  useEffect(() => {
+    if (!restoredDrafts || restoredDrafts.length === 0) return;
+    setDraftItems(
+      restoredDrafts.map((d) => ({
+        ...d,
+        retrying: false,
+        checkingQa: false,
+      }))
+    );
+    setReviewTab("all");
+    setLastRunAutoApplied(false);
+    onRestoredDraftsConsumed?.();
+  }, [restoredDrafts, onRestoredDraftsConsumed]);
+
+  // Emit unapplied batch drafts to parent for debounced crash-recovery autosave
+  useEffect(() => {
+    if (!onDraftsChange) return;
+    const unapplied: PersistedBatchDraft[] = draftItems
+      .filter((r) => !r.applied)
+      .map(
+        ({
+          retrying: _retrying,
+          checkingQa: _checkingQa,
+          ...rest
+        }) => rest
+      );
+    onDraftsChange(unapplied);
+  }, [draftItems, onDraftsChange]);
 
   // Cleanup all debounced QA timers on unmount
   useEffect(() => {
@@ -884,6 +933,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
     runAutoApplyRef.current = autoApply;
 
     setRunning(true);
+    setPaused(false);
     setStopping(false);
     setProgress(null);
     setRunError(null);
@@ -942,7 +992,25 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
       onNotify(msg, "error");
     } finally {
       setRunning(false);
+      setPaused(false);
       setStopping(false);
+    }
+  };
+
+  const handleTogglePause = async () => {
+    if (!running || stopping) return;
+    try {
+      if (paused) {
+        await api.resumeBatchTranslate();
+        setPaused(false);
+        onNotify("Đã tiếp tục dịch hàng loạt AI", "info");
+      } else {
+        await api.pauseBatchTranslate();
+        setPaused(true);
+        onNotify("Đã tạm dừng sau lô hiện tại — bấm Tiếp tục bất kỳ lúc nào", "info");
+      }
+    } catch (err) {
+      onNotify(String(err), "error");
     }
   };
 
@@ -1418,25 +1486,56 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
         {/* Primary Action CTA */}
         <div>
           {running ? (
-            <button
-              type="button"
-              onClick={handleStop}
-              disabled={stopping}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-rose-500/20 px-4 py-3 text-[13px] font-semibold text-rose-300 shadow-[0_0_0_1.5px_rgba(244,63,94,0.3)] transition hover:bg-rose-500/30 disabled:opacity-50"
-            >
-              <Square className="h-3.5 w-3.5 fill-current" />
-              <span>{stopping ? "Đang dừng an toàn..." : "Dừng lại"}</span>
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => void handleTogglePause()}
+                disabled={stopping}
+                className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition disabled:opacity-50 ${
+                  paused
+                    ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                    : "bg-sky-500/20 text-sky-300 hover:bg-sky-500/30"
+                }`}
+              >
+                {paused ? (
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                ) : (
+                  <Pause className="h-3.5 w-3.5" />
+                )}
+                <span>{paused ? "Tiếp tục" : "Tạm dừng"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleStop}
+                disabled={stopping}
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-rose-500/20 px-3 py-2.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/30 disabled:opacity-50"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+                <span>{stopping ? "Đang dừng..." : "Dừng hẳn"}</span>
+              </button>
+            </div>
           ) : (
-            <button
-              type="button"
-              onClick={handleStart}
-              disabled={!stats?.loaded || retryingAll}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-3.5 py-2.5 text-[13px] font-semibold text-white shadow-[0_8px_20px_-6px_rgba(139,92,246,0.55)] transition hover:bg-violet-400 disabled:opacity-40"
-            >
-              <Play className="h-3.5 w-3.5 fill-current" />
-              <span>Bắt đầu dịch hàng loạt</span>
-            </button>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={handleStart}
+                disabled={!stats?.loaded || retryingAll}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-3.5 py-2.5 text-[13px] font-semibold text-white shadow-[0_8px_20px_-6px_rgba(139,92,246,0.55)] transition hover:bg-violet-400 disabled:opacity-40"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                <span>Bắt đầu dịch hàng loạt</span>
+              </button>
+              {onOpenAutoFillTm && (stats?.untranslated ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={onOpenAutoFillTm}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500/14 px-3 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/22"
+                >
+                  <DatabaseZap className="h-3.5 w-3.5" />
+                  <span>Tự điền TM 100% trước (0 token AI)</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
 
@@ -1458,6 +1557,8 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                   {running
                     ? stopping
                       ? "Đang dừng lại an toàn..."
+                      : paused
+                      ? "Đang tạm dừng (chờ Tiếp tục)..."
                       : progress?.active_profile
                       ? `Đang dịch (${progress.active_profile})`
                       : "Đang khởi chạy AI..."

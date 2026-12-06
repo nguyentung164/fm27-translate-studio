@@ -1,11 +1,191 @@
+use crate::csv_io::{read_csv_file, write_csv_file};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GlossaryTerm {
     pub en: String,
     pub vi: String,
+    #[serde(default)]
     pub category: String,
+    #[serde(default)]
     pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GlossaryImportResultDto {
+    pub terms: Vec<GlossaryTerm>,
+    pub added: usize,
+    pub updated: usize,
+    pub total: usize,
+}
+
+pub fn export_glossary_to_file(terms: &[GlossaryTerm], path: &Path) -> Result<usize, String> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    if ext == "csv" {
+        let rows: Vec<Vec<String>> = terms
+            .iter()
+            .map(|t| vec![t.en.clone(), t.vi.clone(), t.category.clone(), t.note.clone()])
+            .collect();
+        write_csv_file(path, &["en", "vi", "category", "note"], &rows)?;
+    } else {
+        let json = serde_json::to_string_pretty(terms)
+            .map_err(|e| format!("Lỗi tuần tự hóa từ điển JSON: {e}"))?;
+        fs::write(path, json).map_err(|e| format!("Không ghi được file từ điển: {e}"))?;
+    }
+    Ok(terms.len())
+}
+
+pub fn import_glossary_from_file(path: &Path) -> Result<Vec<GlossaryTerm>, String> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    if ext == "csv" {
+        let rows = read_csv_file(path)?;
+        if rows.is_empty() {
+            return Err("File CSV từ điển trống.".into());
+        }
+        let header_lower: Vec<String> = rows[0].iter().map(|s| s.trim().to_lowercase()).collect();
+        let has_header = header_lower.iter().any(|h| matches!(h.as_str(), "en" | "english" | "thuật ngữ"));
+        let (en_col, vi_col, cat_col, note_col, start_row) = if has_header {
+            let find_col = |names: &[&str]| -> Option<usize> {
+                header_lower
+                    .iter()
+                    .position(|h| names.iter().any(|n| h == n))
+            };
+            let en_i = find_col(&["en", "english", "term", "thuật ngữ"]).unwrap_or(0);
+            let vi_i = find_col(&["vi", "vietnamese", "translation", "bản dịch"]).unwrap_or(1);
+            let cat_i = find_col(&["category", "cat", "nhóm"]);
+            let note_i = find_col(&["note", "notes", "ghi chú"]);
+            (en_i, vi_i, cat_i, note_i, 1)
+        } else {
+            (0, 1, Some(2), Some(3), 0)
+        };
+
+        let mut out = Vec::new();
+        for row in rows.iter().skip(start_row) {
+            let en = row.get(en_col).map(|s| s.trim()).unwrap_or("");
+            let vi = row.get(vi_col).map(|s| s.trim()).unwrap_or("");
+            if en.is_empty() || vi.is_empty() {
+                continue;
+            }
+            let category = cat_col
+                .and_then(|i| row.get(i))
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Thuật ngữ")
+                .to_string();
+            let note = note_col
+                .and_then(|i| row.get(i))
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default();
+            out.push(GlossaryTerm {
+                en: en.to_string(),
+                vi: vi.to_string(),
+                category,
+                note,
+            });
+        }
+        if out.is_empty() {
+            return Err("Không tìm thấy thuật ngữ hợp lệ trong file CSV.".into());
+        }
+        Ok(out)
+    } else {
+        let raw = fs::read_to_string(path)
+            .map_err(|e| format!("Không đọc được file từ điển JSON: {e}"))?;
+        let clean = raw.trim_start_matches('\u{feff}');
+        let terms: Vec<GlossaryTerm> = serde_json::from_str(clean)
+            .map_err(|e| format!("Định dạng JSON từ điển không hợp lệ: {e}"))?;
+        let valid: Vec<GlossaryTerm> = terms
+            .into_iter()
+            .filter(|t| !t.en.trim().is_empty() && !t.vi.trim().is_empty())
+            .map(|mut t| {
+                t.en = t.en.trim().to_string();
+                t.vi = t.vi.trim().to_string();
+                if t.category.trim().is_empty() {
+                    t.category = "Thuật ngữ".into();
+                }
+                t
+            })
+            .collect();
+        if valid.is_empty() {
+            return Err("File JSON không chứa thuật ngữ hợp lệ.".into());
+        }
+        Ok(valid)
+    }
+}
+
+pub fn merge_glossary_terms(
+    existing: &[GlossaryTerm],
+    incoming: Vec<GlossaryTerm>,
+    replace: bool,
+) -> GlossaryImportResultDto {
+    if replace {
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        let mut result: Vec<GlossaryTerm> = Vec::new();
+        for t in incoming {
+            let k = t.en.trim().to_lowercase();
+            if let Some(&idx) = seen.get(&k) {
+                result[idx] = t;
+            } else {
+                seen.insert(k, result.len());
+                result.push(t);
+            }
+        }
+        let total = result.len();
+        return GlossaryImportResultDto {
+            terms: result,
+            added: total,
+            updated: 0,
+            total,
+        };
+    }
+
+    let mut result = existing.to_vec();
+    let mut by_key: HashMap<String, usize> = HashMap::new();
+    for (idx, t) in result.iter().enumerate() {
+        by_key.insert(t.en.trim().to_lowercase(), idx);
+    }
+    let mut added = 0usize;
+    let mut updated = 0usize;
+    let mut prepends: Vec<GlossaryTerm> = Vec::new();
+    let mut prepend_key: HashMap<String, usize> = HashMap::new();
+    for t in incoming {
+        let k = t.en.trim().to_lowercase();
+        if let Some(&idx) = by_key.get(&k) {
+            if result[idx].vi != t.vi || result[idx].category != t.category || result[idx].note != t.note {
+                result[idx] = t;
+                updated += 1;
+            }
+        } else if let Some(&pidx) = prepend_key.get(&k) {
+            prepends[pidx] = t;
+        } else {
+            prepend_key.insert(k, prepends.len());
+            prepends.push(t);
+            added += 1;
+        }
+    }
+    if !prepends.is_empty() {
+        prepends.extend(result);
+        result = prepends;
+    }
+    let total = result.len();
+    GlossaryImportResultDto {
+        terms: result,
+        added,
+        updated,
+        total,
+    }
 }
 
 pub fn default_fm_glossary() -> Vec<GlossaryTerm> {
@@ -103,4 +283,72 @@ pub fn default_fm_glossary() -> Vec<GlossaryTerm> {
             note: (*note).to_string(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glossary_export_import_csv_json_and_merge_dedup_work() {
+        let tmp_dir = std::env::temp_dir().join("fm27_glossary_io_test");
+        let _ = fs::remove_dir_all(&tmp_dir);
+        fs::create_dir_all(&tmp_dir).unwrap();
+
+        let base = vec![
+            GlossaryTerm {
+                en: "Finishing".into(),
+                vi: "Dứt điểm".into(),
+                category: "Chỉ số".into(),
+                note: String::new(),
+            },
+            GlossaryTerm {
+                en: "Shortlist".into(),
+                vi: "Danh sách theo dõi".into(),
+                category: "Chuyển nhượng".into(),
+                note: String::new(),
+            },
+        ];
+
+        let csv_path = tmp_dir.join("glossary.csv");
+        export_glossary_to_file(&base, &csv_path).expect("export csv");
+        let loaded_csv = import_glossary_from_file(&csv_path).expect("import csv");
+        assert_eq!(loaded_csv.len(), 2);
+        assert_eq!(loaded_csv[0].en, "Finishing");
+        assert_eq!(loaded_csv[0].vi, "Dứt điểm");
+
+        let json_path = tmp_dir.join("glossary.json");
+        export_glossary_to_file(&base, &json_path).expect("export json");
+        let loaded_json = import_glossary_from_file(&json_path).expect("import json");
+        assert_eq!(loaded_json.len(), 2);
+
+        // Merge with duplicate incoming new key + updated existing key
+        let incoming = vec![
+            GlossaryTerm {
+                en: "finishing".into(),
+                vi: "Dứt điểm chuẩn".into(),
+                category: "Chỉ số".into(),
+                note: "updated".into(),
+            },
+            GlossaryTerm {
+                en: "Gegenpress".into(),
+                vi: "Áp sát tầm cao".into(),
+                category: "Chiến thuật".into(),
+                note: String::new(),
+            },
+            GlossaryTerm {
+                en: "gegenpress".into(),
+                vi: "Phản công tức thì".into(),
+                category: "Chiến thuật".into(),
+                note: "latest wins".into(),
+            },
+        ];
+        let merged = merge_glossary_terms(&base, incoming, false);
+        assert_eq!(merged.added, 1);
+        assert_eq!(merged.updated, 1);
+        assert_eq!(merged.total, 3);
+        assert_eq!(merged.terms[0].vi, "Phản công tức thì");
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
 }

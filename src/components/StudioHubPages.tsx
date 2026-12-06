@@ -1,5 +1,7 @@
 import React from "react";
 import {
+  AlignHorizontalSpaceAround,
+  FileCheck2,
   GitMerge,
   History,
   Layers,
@@ -9,10 +11,12 @@ import {
 import type { WorkspaceStats } from "../lib/types";
 import { BackupTimeMachineModal } from "./BackupTimeMachineModal";
 import { ConsistencyModal } from "./ConsistencyModal";
+import { DeepQaPanel } from "./DeepQaPanel";
 import { PatchUpdaterModal } from "./PatchUpdaterModal";
 import { TokenRepairModal } from "./TokenRepairModal";
+import { UiOverflowPanel } from "./UiOverflowPanel";
 
-export type QaSubTab = "token_repair" | "consistency";
+export type QaSubTab = "token_repair" | "consistency" | "ui_overflow" | "deep_qa";
 
 interface QaStudioPageProps {
   activeTab: QaSubTab;
@@ -78,7 +82,33 @@ export const QaStudioPage: React.FC<QaStudioPageProps> = ({
             }`}
           >
             <Layers className="h-3.5 w-3.5" />
-            <span>Quét Bất Nhất Thuật Ngữ</span>
+            <span>Bất Nhất Thuật Ngữ</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectTab("ui_overflow")}
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition ${
+              activeTab === "ui_overflow"
+                ? "bg-orange-500/16 text-orange-300 shadow-[0_0_0_1.5px_rgba(249,115,22,0.28)]"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <AlignHorizontalSpaceAround className="h-3.5 w-3.5" />
+            <span>Tràn UI &amp; AI Rút gọn</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectTab("deep_qa")}
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition ${
+              activeTab === "deep_qa"
+                ? "bg-sky-500/16 text-sky-300 shadow-[0_0_0_1.5px_rgba(14,165,233,0.28)]"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <FileCheck2 className="h-3.5 w-3.5" />
+            <span>QA Sâu</span>
           </button>
         </div>
       </div>
@@ -96,6 +126,18 @@ export const QaStudioPage: React.FC<QaStudioPageProps> = ({
         <ConsistencyModal
           open={activeTab === "consistency"}
           asPage
+          onApplied={onApplied}
+          onJumpToIndex={onJumpToIndex}
+          onNotify={onNotify}
+        />
+        <UiOverflowPanel
+          open={activeTab === "ui_overflow"}
+          onApplied={onApplied}
+          onJumpToIndex={onJumpToIndex}
+          onNotify={onNotify}
+        />
+        <DeepQaPanel
+          open={activeTab === "deep_qa"}
           onApplied={onApplied}
           onJumpToIndex={onJumpToIndex}
           onNotify={onNotify}

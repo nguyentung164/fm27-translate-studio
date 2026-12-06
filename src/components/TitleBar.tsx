@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Command,
   FolderOpen,
+  Gamepad2,
   Maximize2,
   Minimize2,
   Minus,
@@ -34,6 +35,7 @@ interface TitleBarProps {
   onUndo: () => void;
   onRedo: () => void;
   onOpenReplace: () => void;
+  onOpenDeploy: () => void;
   onRequestClose: () => void;
 }
 
@@ -83,6 +85,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onUndo,
   onRedo,
   onOpenReplace,
+  onOpenDeploy,
   onRequestClose,
 }) => {
   const handleMinimize = () => {
@@ -238,6 +241,18 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         >
           {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
         </button>
+
+        {/* 1-Click Deploy to FM27 Game */}
+        {loaded && (
+          <button
+            onClick={onOpenDeploy}
+            title="Triển khai 1 chạm vào thư mục game FM27 & dọn cache"
+            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-emerald-500/16 hover:text-emerald-300"
+          >
+            <Gamepad2 className="h-3.5 w-3.5 text-emerald-400" />
+            <span className="hidden xl:inline">Đẩy vào FM27</span>
+          </button>
+        )}
 
         {/* Primary Save Button — only shown when a workspace file is loaded */}
         {loaded && (

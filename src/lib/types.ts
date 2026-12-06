@@ -27,6 +27,15 @@ export type TopicKind =
   | "club"
   | "other";
 
+export type SortKind =
+  | "default"
+  | "en_len_asc"
+  | "en_len_desc"
+  | "key_asc"
+  | "key_desc"
+  | "vi_len_desc"
+  | "ratio_desc";
+
 export interface TopicCountsDto {
   transfer: number;
   media: number;
@@ -76,6 +85,7 @@ export interface WorkspaceStats {
   undo_label: string;
   redo_label: string;
   topic_counts?: TopicCountsDto;
+  topic_translated_counts?: TopicCountsDto;
 }
 
 export interface EntryRowDto {
@@ -117,6 +127,8 @@ export interface QueryParams {
   offset: number;
   limit: number;
   topic?: TopicKind;
+  sort_by?: SortKind;
+  max_en_len?: number;
 }
 
 export interface QueryResultDto {
@@ -252,6 +264,7 @@ export interface AppConfig {
   ai: AiSettings;
   glossary: GlossaryTerm[];
   bookmarks: number[];
+  game_deploy_dir?: string | null;
 }
 
 export interface SaveResultDto {
@@ -386,4 +399,125 @@ export interface BackupDiffDto {
   added_in_current: number;
   missing_in_current: number;
   samples: BackupDiffSampleDto[];
+}
+
+export interface PersistedBatchDraft {
+  index: number;
+  key_id: number;
+  english: string;
+  before_vi: string;
+  ai_vi: string;
+  current_vi: string;
+  comment: string;
+  qa_passed: boolean;
+  missing_tokens: string[];
+  extra_tokens: string[];
+  syntax_errors: string[];
+  profile_name: string;
+  worker_id: number;
+  error: string | null;
+  selected: boolean;
+  applied: boolean;
+  applied_text: string | null;
+}
+
+export interface RecoverySummaryDto {
+  exists: boolean;
+  saved_at: string;
+  edit_count: number;
+  batch_draft_count: number;
+}
+
+export interface RestoreRecoveryResultDto {
+  restored_edits: number;
+  batch_drafts: PersistedBatchDraft[];
+  stats: WorkspaceStats;
+}
+
+export interface DeployInfoDto {
+  configured_dir: string | null;
+  detected_dir: string | null;
+  cache_dir: string | null;
+  cache_exists: boolean;
+  ltc_filename: string;
+  same_as_workspace: boolean;
+}
+
+export interface DeployResultDto {
+  deployed_path: string;
+  backup_path: string | null;
+  same_as_workspace: boolean;
+  cache_files_removed: number;
+  stats: WorkspaceStats;
+}
+
+export interface TmAutoFillSampleDto {
+  index: number;
+  key_id: number;
+  english: string;
+  suggested_vi: string;
+  source_key_id: number;
+  frequency: number;
+}
+
+export interface TmAutoFillPreviewDto {
+  total_fillable: number;
+  samples: TmAutoFillSampleDto[];
+}
+
+export interface UiOverflowItemDto {
+  index: number;
+  key_id: number;
+  english: string;
+  vietnamese: string;
+  comment: string;
+  kind: string;
+  label: string;
+  en_len: number;
+  vi_len: number;
+  ratio_pct: number;
+  overflow_risk: "high" | "warn" | string;
+  warning: string;
+}
+
+export interface UiOverflowScanDto {
+  total_high: number;
+  total_warn: number;
+  items: UiOverflowItemDto[];
+}
+
+export interface UiShortenResultDto {
+  shortened_vi: string;
+  profile_name: string;
+  qa_passed: boolean;
+  en_len: number;
+  vi_len: number;
+  ratio_pct: number;
+  overflow_risk: string;
+}
+
+export interface DeepQaItemDto {
+  index: number;
+  key_id: number;
+  category: "format_tags" | "mixed_en" | "glossary" | string;
+  severity: "error" | "warn" | string;
+  english: string;
+  vietnamese: string;
+  comment: string;
+  detail: string;
+  expected_hint: string;
+}
+
+export interface DeepQaScanDto {
+  total_format_tags: number;
+  total_mixed_en: number;
+  total_glossary: number;
+  items: DeepQaItemDto[];
+}
+
+export interface GlossaryImportResultDto {
+  terms: GlossaryTerm[];
+  added: number;
+  updated: number;
+  total: number;
 }
