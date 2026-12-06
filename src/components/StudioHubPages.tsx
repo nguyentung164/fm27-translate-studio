@@ -33,36 +33,36 @@ export const QaStudioPage: React.FC<QaStudioPageProps> = ({
 }) => {
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-canvas)]">
-      {/* Tonal Top Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-surface)] px-5 py-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-500/14 text-rose-300">
-            <ShieldCheck className="h-4 w-4" />
+      {/* Compact Tonal Top Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface)] px-4 py-2">
+        <div className="flex items-center gap-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/14 text-rose-300">
+            <ShieldCheck className="h-3.5 w-3.5" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+            <h2 className="text-[13px] font-semibold leading-tight text-[var(--text-primary)]">
               Kiểm tra QA &amp; Sửa lỗi tự động
             </h2>
-            <p className="text-[11px] text-[var(--text-muted)]">
+            <p className="text-[10.5px] text-[var(--text-muted)]">
               Rà soát lỗi thẻ biến động FM27 và đồng bộ thuật ngữ dịch nhất quán toàn dự án
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-[var(--bg-canvas)] p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[var(--bg-canvas)] p-0.5">
           <button
             type="button"
             onClick={() => onSelectTab("token_repair")}
-            className={`flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-[11.5px] font-semibold transition ${
               activeTab === "token_repair"
-                ? "bg-rose-500/16 text-rose-300 shadow-[0_0_0_2px_rgba(244,63,94,0.26)]"
+                ? "bg-rose-500/16 text-rose-300 shadow-[0_0_0_1.5px_rgba(244,63,94,0.26)]"
                 : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Wrench className="h-3.5 w-3.5" />
             <span>AI Tự Vá Lỗi Thẻ Biến [%...]</span>
             {brokenCount > 0 && (
-              <span className="tabular-nums rounded-lg bg-rose-500/20 px-1.5 py-0.5 text-[10.5px] font-bold text-rose-300">
+              <span className="tabular-nums rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold leading-none text-rose-300">
                 {brokenCount.toLocaleString("vi-VN")}
               </span>
             )}
@@ -71,9 +71,9 @@ export const QaStudioPage: React.FC<QaStudioPageProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab("consistency")}
-            className={`flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-[11.5px] font-semibold transition ${
               activeTab === "consistency"
-                ? "bg-amber-500/16 text-amber-300 shadow-[0_0_0_2px_rgba(245,158,11,0.26)]"
+                ? "bg-amber-500/16 text-amber-300 shadow-[0_0_0_1.5px_rgba(245,158,11,0.26)]"
                 : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -122,29 +122,29 @@ export const MaintenanceStudioPage: React.FC<MaintenanceStudioPageProps> = ({
 }) => {
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-canvas)]">
-      {/* Tonal Top Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-surface)] px-5 py-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500/14 text-sky-300">
-            <GitMerge className="h-4 w-4" />
+      {/* Compact Tonal Top Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface)] px-4 py-2">
+        <div className="flex items-center gap-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/14 text-sky-300">
+            <GitMerge className="h-3.5 w-3.5" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+            <h2 className="text-[13px] font-semibold leading-tight text-[var(--text-primary)]">
               Cập nhật bản vá FM27 &amp; Sao lưu
             </h2>
-            <p className="text-[11px] text-[var(--text-muted)]">
+            <p className="text-[10.5px] text-[var(--text-muted)]">
               Hợp nhất 3 chiều khi game cập nhật bản vá mới và quản lý các điểm khôi phục tự động (.bak)
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-[var(--bg-canvas)] p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[var(--bg-canvas)] p-0.5">
           <button
             type="button"
             onClick={() => onSelectTab("patch")}
-            className={`flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-[11.5px] font-semibold transition ${
               activeTab === "patch"
-                ? "bg-sky-500/16 text-sky-300 shadow-[0_0_0_2px_rgba(14,165,233,0.28)]"
+                ? "bg-sky-500/16 text-sky-300 shadow-[0_0_0_1.5px_rgba(14,165,233,0.28)]"
                 : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -155,9 +155,9 @@ export const MaintenanceStudioPage: React.FC<MaintenanceStudioPageProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab("backups")}
-            className={`flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-[11.5px] font-semibold transition ${
               activeTab === "backups"
-                ? "bg-emerald-500/16 text-emerald-300 shadow-[0_0_0_2px_rgba(16,185,129,0.28)]"
+                ? "bg-emerald-500/16 text-emerald-300 shadow-[0_0_0_1.5px_rgba(16,185,129,0.28)]"
                 : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             }`}
           >

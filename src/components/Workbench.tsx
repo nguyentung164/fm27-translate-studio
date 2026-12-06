@@ -424,8 +424,8 @@ export const Workbench: React.FC<WorkbenchProps> = ({
 
   return (
     <main className="studio-scroll flex min-w-0 flex-1 flex-col overflow-y-auto bg-[var(--bg-canvas)]">
-      {/* Top Action & Metadata Bar (No-Border) */}
-      <div className="sticky top-0 z-10 shrink-0 bg-[var(--bg-surface)]/88 px-5 py-2.5 backdrop-blur-md">
+      {/* Top Action & Metadata Bar (Compact No-Border) */}
+      <div className="sticky top-0 z-10 shrink-0 bg-[var(--bg-surface)]/88 px-3.5 py-1.5 backdrop-blur-md">
         <div
           className={`flex flex-wrap items-center justify-between gap-2 ${
             zenMode ? "mx-auto w-full max-w-4xl" : "w-full"
@@ -535,30 +535,28 @@ export const Workbench: React.FC<WorkbenchProps> = ({
         </div>
       </div>
 
-      {/* Main Editor Body */}
+      {/* Main Editor Body (Compact Density) */}
       <div
-        className={`flex flex-1 flex-col gap-3.5 p-5 ${
+        className={`flex flex-1 flex-col gap-2.5 p-3.5 ${
           zenMode ? "mx-auto w-full max-w-4xl" : ""
         }`}
       >
         {/* Developer Context Comment Banner */}
         {detail.comment && (
-          <div className="animate-fade-slide flex items-start gap-2.5 rounded-2xl bg-sky-500/10 px-4 py-3">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
-            <div className="min-w-0">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-400">
-                Ngữ cảnh từ nhà phát triển FM27
-              </div>
-              <div className="mt-0.5 text-[12.5px] leading-relaxed text-[var(--text-primary)]">
-                {detail.comment}
-              </div>
+          <div className="animate-fade-slide flex items-center gap-2 rounded-xl bg-sky-500/10 px-3 py-2">
+            <Info className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+            <div className="min-w-0 text-[12px] leading-snug text-[var(--text-primary)]">
+              <span className="mr-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                Ngữ cảnh FM27:
+              </span>
+              <span>{detail.comment}</span>
             </div>
           </div>
         )}
 
         {/* English Source Panel */}
-        <div className="tonal-card rounded-2xl p-4">
-          <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="tonal-card rounded-xl p-3">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 Bản gốc tiếng Anh
@@ -595,7 +593,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                 e.preventDefault();
               }
             }}
-            className="min-h-[40px] whitespace-pre-wrap text-[14px] leading-relaxed text-[var(--text-primary)]"
+            className="min-h-[30px] whitespace-pre-wrap text-[13.5px] leading-relaxed text-[var(--text-primary)]"
           >
             {detail.english ? (
               <TokenText text={detail.english} onTokenClick={insertAtCursor} />
@@ -607,8 +605,8 @@ export const Workbench: React.FC<WorkbenchProps> = ({
           </div>
 
           {enTokens.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl bg-[var(--bg-input)]/70 p-2">
-              <span className="px-1 text-[10.5px] font-medium text-[var(--text-muted)]">
+            <div className="mt-2 flex flex-wrap items-center gap-1 rounded-lg bg-[var(--bg-input)]/70 px-2 py-1.5">
+              <span className="px-0.5 text-[10px] font-medium text-[var(--text-muted)]">
                 Chèn nhanh:
               </span>
               {enTokens.map((tok) => (
@@ -616,7 +614,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                   key={tok}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertAtCursor(tok)}
-                  className="rounded-md bg-sky-500/14 px-2 py-0.5 font-mono text-[11px] text-sky-300 transition hover:bg-sky-500/26"
+                  className="rounded bg-sky-500/14 px-1.5 py-0.5 font-mono text-[10.5px] text-sky-300 transition hover:bg-sky-500/26"
                 >
                   + {tok}
                 </button>
@@ -626,8 +624,8 @@ export const Workbench: React.FC<WorkbenchProps> = ({
         </div>
 
         {/* Vietnamese Translation Editor */}
-        <div className="tonal-card rounded-2xl p-4 transition-shadow focus-within:shadow-[0_0_0_2px_rgba(16,185,129,0.22)]">
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="tonal-card rounded-xl p-3 transition-shadow focus-within:shadow-[0_0_0_2px_rgba(16,185,129,0.22)]">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="text-[10.5px] font-bold uppercase tracking-wider text-emerald-400">
                 Bản dịch tiếng Việt
@@ -711,13 +709,13 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                 onJumpRelative(-1);
               }
             }}
-            rows={Math.min(8, Math.max(3, Math.ceil(draft.length / 72) + (draft.split("\n").length - 1)))}
+            rows={Math.min(7, Math.max(2, Math.ceil(draft.length / 76) + (draft.split("\n").length - 1)))}
             placeholder="Nhập bản dịch tiếng Việt tại đây..."
-            className="studio-scroll w-full resize-y rounded-xl bg-[var(--bg-input)] p-3.5 text-[14.5px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+            className="studio-scroll w-full resize-y rounded-xl bg-[var(--bg-input)] p-2.5 text-[14px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
 
           {/* Real-Time QA Feedback Strip */}
-          <div className="mt-3 flex flex-col gap-2">
+          <div className="mt-2 flex flex-col gap-1.5">
             {detail.qa.broken_token ? (
               <div className="rounded-xl bg-rose-500/12 p-3 text-xs text-rose-200">
                 <div className="flex items-center gap-1.5 font-semibold text-rose-300">
@@ -798,8 +796,8 @@ export const Workbench: React.FC<WorkbenchProps> = ({
 
         {/* AI Polish 3-Style Suggestions Panel */}
         {polishResult && polishResult.suggestions.length > 0 && (
-          <div className="animate-fade-slide tonal-card rounded-2xl p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="animate-fade-slide tonal-card rounded-xl p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
                   <Wand2 className="h-3.5 w-3.5" />
@@ -834,7 +832,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                       onNotify(`Đã áp dụng sắc thái "${cardLabel}"`, "success");
                       textareaRef.current?.focus();
                     }}
-                    className={`flex flex-col justify-between gap-2 rounded-xl p-3 text-left transition ${theme.cardCls}`}
+                    className={`flex flex-col justify-between gap-1.5 rounded-xl p-2.5 text-left transition ${theme.cardCls}`}
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-1.5">
@@ -872,8 +870,8 @@ export const Workbench: React.FC<WorkbenchProps> = ({
 
         {/* Enhanced Live In-Game FM27 Preview & Overflow Meter */}
         {showPreview && (
-          <div className="fm-pitch-card rounded-2xl p-4">
-            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="fm-pitch-card rounded-xl p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-emerald-400">
                   <Eye className="h-3.5 w-3.5" />
@@ -1007,11 +1005,11 @@ export const Workbench: React.FC<WorkbenchProps> = ({
         )}
 
         {/* Smart Assist Tabs: Glossary / Translation Memory / Diff */}
-        <div className="tonal-card rounded-2xl p-3">
-          <div className="mb-3 flex items-center gap-1 rounded-xl bg-[var(--bg-input)] p-1">
+        <div className="tonal-card rounded-xl p-2.5">
+          <div className="mb-2 flex items-center gap-1 rounded-lg bg-[var(--bg-input)] p-1">
             <button
               onClick={() => setAssistTab("glossary")}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] font-medium transition ${
                 assistTab === "glossary"
                   ? "bg-emerald-500/18 text-emerald-300"
                   : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -1026,7 +1024,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
 
             <button
               onClick={() => setAssistTab("tm")}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] font-medium transition ${
                 assistTab === "tm"
                   ? "bg-sky-500/18 text-sky-300"
                   : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -1041,7 +1039,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
 
             <button
               onClick={() => setAssistTab("diff")}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] font-medium transition ${
                 assistTab === "diff"
                   ? "bg-amber-500/18 text-amber-300"
                   : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"

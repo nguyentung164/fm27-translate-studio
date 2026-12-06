@@ -585,34 +585,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           : "animate-fade-slide flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
       }
     >
-      {/* Top Header + Clean Tonal Tab Switcher */}
+      {/* Top Header + Clean Tonal Tab Switcher (Compact) */}
       <div
-        className={`bg-[var(--bg-card)]/65 ${asPage ? "px-6 py-4" : "px-5 py-3.5"}`}
+        className={`bg-[var(--bg-card)]/65 ${asPage ? "px-5 py-2.5" : "px-5 py-3"}`}
       >
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 ${
+          className={`flex flex-wrap items-center justify-between gap-2 ${
             asPage ? "mx-auto w-full max-w-6xl" : ""
           }`}
         >
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/16 text-emerald-400">
-              <Settings className="h-4 w-4" />
+          <div className="flex items-center gap-2">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/16 text-emerald-400">
+              <Settings className="h-3.5 w-3.5" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              <h3 className="text-[13px] font-semibold leading-tight text-[var(--text-primary)]">
                 Cài đặt Studio &amp; Kho tài khoản AI đa luồng
               </h3>
-              <p className="text-[11px] text-[var(--text-muted)]">
+              <p className="text-[10.5px] text-[var(--text-muted)]">
                 Quản lý nhiều tài khoản Google Gemini, Codex, Claude &amp; API Key · Tự xoay vòng khi hết quota
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="flex items-center rounded-xl bg-[var(--bg-input)] p-1">
+            <div className="flex items-center rounded-lg bg-[var(--bg-input)] p-0.5">
               <button
                 onClick={() => setTab("ai")}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition ${
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-medium transition ${
                   tab === "ai"
                     ? "bg-emerald-500/18 text-emerald-300"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -623,7 +623,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
               <button
                 onClick={() => setTab("files")}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition ${
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-medium transition ${
                   tab === "files"
                     ? "bg-sky-500/18 text-sky-300"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -646,17 +646,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
       </div>
 
-      {/* Body */}
+      {/* Body (Compact) */}
       <div
         className={`studio-scroll flex-1 overflow-y-auto ${
-          asPage ? "px-6 py-5" : "p-5"
+          asPage ? "px-5 py-3" : "p-4"
         }`}
       >
         <div className={asPage ? "mx-auto w-full max-w-6xl" : ""}>
           {tab === "ai" ? (
-            <div className="space-y-4">
+            <div className="space-y-2.5">
               {/* CLI Installation Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--bg-card)] px-4 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--bg-card)] px-3.5 py-2">
                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
                   <span className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
                     <Terminal className="h-3.5 w-3.5 text-emerald-400" />
@@ -746,16 +746,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     key={item.id}
                     onClick={() => handleAddProfile(item.id)}
-                    className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11.5px] font-semibold transition ${item.cls}`}
+                    className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${item.cls}`}
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-3 w-3" />
                     <span>{item.label}</span>
                   </button>
                 ))}
               </div>
 
               {/* Collapsible Bulk-Add Multi-Account / Multi-Key Panel */}
-              <div className="rounded-2xl bg-[var(--bg-card)] px-4 py-3">
+              <div className="rounded-xl bg-[var(--bg-card)] px-3.5 py-2">
                 <button
                   type="button"
                   onClick={() => setBulkExpanded((v) => !v)}
@@ -898,21 +898,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               {/* Main Split: Profile Pool List <-> Selected Profile Inspector */}
-              <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
                 {/* Left: Accounts List */}
-                <div className="flex flex-col rounded-2xl bg-[var(--bg-card)] p-3 lg:col-span-5">
-                  <div className="mb-2 flex items-center justify-between px-1">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="flex flex-col rounded-xl bg-[var(--bg-card)] p-2.5 lg:col-span-5">
+                  <div className="mb-1.5 flex items-center justify-between px-1">
+                    <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                       Danh sách hồ sơ ({enabledCount}/{ai.profiles.length} bật)
                     </span>
                     <span className="text-[10px] text-[var(--text-muted)]">
-                      Bật để tham gia xoay vòng
+                      Bật để xoay vòng
                     </span>
                   </div>
 
                   <div
-                    className={`studio-scroll space-y-1.5 overflow-y-auto pr-0.5 ${
-                      asPage ? "max-h-[480px]" : "max-h-[340px]"
+                    className={`studio-scroll space-y-1 overflow-y-auto pr-0.5 ${
+                      asPage ? "max-h-[440px]" : "max-h-[340px]"
                     }`}
                   >
                     {ai.profiles.map((p) => {
@@ -935,7 +935,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               selectProfile(p.id);
                             }
                           }}
-                          className={`group relative cursor-pointer rounded-xl p-2.5 transition ${
+                          className={`group relative cursor-pointer rounded-lg p-2 transition ${
                             isSelected
                               ? "bg-[var(--bg-active)] shadow-[0_0_0_2px_rgba(16,185,129,0.35)]"
                               : "bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)]"
@@ -1014,9 +1014,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {/* Right: Selected Profile Editor */}
-                <div className="flex flex-col justify-between rounded-2xl bg-[var(--bg-card)] p-4 lg:col-span-7">
+                <div className="flex flex-col justify-between rounded-xl bg-[var(--bg-card)] p-3.5 lg:col-span-7">
                   {selectedProfile && selectedMeta ? (
-                    <div className="space-y-3.5 text-xs">
+                    <div className="space-y-2.5 text-xs">
                       {/* Profile Header Actions */}
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -1557,7 +1557,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
       {/* Footer */}
       <div
-        className={`bg-[var(--bg-card)]/65 ${asPage ? "px-6 py-3.5" : "px-5 py-3"}`}
+        className={`bg-[var(--bg-card)]/65 ${asPage ? "px-5 py-2.5" : "px-5 py-2.5"}`}
       >
         <div
           className={`flex items-center justify-between gap-2 ${

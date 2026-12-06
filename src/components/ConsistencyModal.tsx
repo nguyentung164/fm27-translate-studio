@@ -228,8 +228,8 @@ export const ConsistencyModal: React.FC<ConsistencyModalProps> = ({
           </div>
         )}
 
-        {/* Search & Source Filter Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[var(--bg-card)]/35 px-5 py-3">
+        {/* Search & Source Filter Bar (Compact) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-card)]/35 px-4 py-2">
           <div className="relative flex min-w-[220px] flex-1 items-center">
             <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]" />
             <input
@@ -320,7 +320,7 @@ export const ConsistencyModal: React.FC<ConsistencyModalProps> = ({
           </div>
         ) : (
           <div
-            className={`grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-4 ${
+            className={`grid min-h-0 flex-1 grid-cols-1 gap-2.5 overflow-hidden p-3 ${
               asPage
                 ? "md:grid-cols-[340px_1fr] xl:grid-cols-[380px_1fr]"
                 : "md:grid-cols-[310px_1fr]"

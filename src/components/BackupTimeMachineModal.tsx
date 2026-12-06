@@ -256,10 +256,10 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
           </div>
         ) : (
           <div
-            className={`grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-4 ${
+            className={`grid min-h-0 flex-1 grid-cols-1 gap-2.5 overflow-hidden p-3 ${
               asPage
-                ? "md:grid-cols-[340px_1fr] xl:grid-cols-[380px_1fr]"
-                : "md:grid-cols-[310px_1fr]"
+                ? "md:grid-cols-[310px_1fr] xl:grid-cols-[340px_1fr]"
+                : "md:grid-cols-[290px_1fr]"
             }`}
           >
             {/* Left Snapshot List */}
@@ -299,7 +299,7 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
                     onClick={() => {
                       if (!isConfirming) setSelectedPath(b.path);
                     }}
-                    className={`cursor-pointer rounded-xl p-2.5 transition ${
+                    className={`cursor-pointer rounded-xl p-2 transition ${
                       isSelected
                         ? "bg-emerald-500/14 shadow-[0_0_0_2px_rgba(16,185,129,0.3)]"
                         : "bg-[var(--bg-card)] hover:bg-[var(--bg-elevated)]"

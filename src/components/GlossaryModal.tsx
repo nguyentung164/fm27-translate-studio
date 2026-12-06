@@ -229,24 +229,24 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
           : "animate-fade-slide flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
       }
     >
-      {/* Header */}
+      {/* Header (Compact) */}
       <div
-        className={`bg-[var(--bg-card)]/60 ${asPage ? "px-6 py-4" : "px-5 py-3.5"}`}
+        className={`bg-[var(--bg-card)]/60 ${asPage ? "px-5 py-2.5" : "px-5 py-3"}`}
       >
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 ${
+          className={`flex flex-wrap items-center justify-between gap-2 ${
             asPage ? "mx-auto w-full max-w-5xl" : ""
           }`}
         >
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
-              <BookOpen className="h-4 w-4" />
+          <div className="flex items-center gap-2">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
+              <BookOpen className="h-3.5 w-3.5" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              <h3 className="text-[13px] font-semibold leading-tight text-[var(--text-primary)]">
                 Từ điển thuật ngữ Football Manager ({terms.length} mục)
               </h3>
-              <p className="text-[11px] text-[var(--text-muted)]">
+              <p className="text-[10.5px] text-[var(--text-muted)]">
                 Tự động nhận diện, gợi ý chèn nhanh khi biên tập và tiêm vào prompt AI khi dịch hàng loạt
               </p>
             </div>
@@ -266,11 +266,11 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
         </div>
       </div>
 
-      {/* Main Content */}
+      {/* Main Content (Compact) */}
       <div
         className={
           asPage
-            ? "mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-4 px-6 py-5"
+            ? "mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-2.5 px-5 py-3"
             : "flex min-h-0 flex-1 flex-col"
         }
       >
@@ -278,8 +278,8 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
         <div
           className={
             asPage
-              ? "grid grid-cols-1 gap-2.5 rounded-2xl bg-[var(--bg-card)] p-4 sm:grid-cols-[1fr_1.1fr_140px_1fr_auto]"
-              : "grid grid-cols-1 gap-2 bg-[var(--bg-card)]/35 p-4 sm:grid-cols-[1fr_1fr_110px_auto]"
+              ? "grid grid-cols-1 gap-2 rounded-xl bg-[var(--bg-card)] p-2.5 sm:grid-cols-[1fr_1.1fr_132px_1fr_auto]"
+              : "grid grid-cols-1 gap-2 bg-[var(--bg-card)]/35 p-3 sm:grid-cols-[1fr_1fr_110px_auto]"
           }
         >
           <input
@@ -289,9 +289,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
             onChange={(e) => setNewEn(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleAdd()}
             placeholder="Thuật ngữ EN (VD: Mezzala)"
-            className={`${
-              asPage ? "h-9" : "h-8"
-            } rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(16,185,129,0.28)] focus:outline-none disabled:opacity-60`}
+            className="h-8 rounded-lg bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(16,185,129,0.28)] focus:outline-none disabled:opacity-60"
           />
           <input
             type="text"
@@ -300,9 +298,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
             onChange={(e) => setNewVi(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleAdd()}
             placeholder="Nghĩa tiếng Việt chuẩn"
-            className={`${
-              asPage ? "h-9" : "h-8"
-            } rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(16,185,129,0.28)] focus:outline-none disabled:opacity-60`}
+            className="h-8 rounded-lg bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(16,185,129,0.28)] focus:outline-none disabled:opacity-60"
           />
           <input
             type="text"
@@ -311,9 +307,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
             onChange={(e) => setNewCat(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleAdd()}
             placeholder="Nhóm"
-            className={`${
-              asPage ? "h-9" : "h-8"
-            } rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(245,158,11,0.28)] focus:outline-none disabled:opacity-60`}
+            className="h-8 rounded-lg bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(245,158,11,0.28)] focus:outline-none disabled:opacity-60"
           />
           {asPage && (
             <input
@@ -323,15 +317,13 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
               onChange={(e) => setNewNote(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleAdd()}
               placeholder="Ghi chú ngữ cảnh (tùy chọn)"
-              className="h-9 rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(56,189,248,0.28)] focus:outline-none disabled:opacity-60"
+              className="h-8 rounded-lg bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(56,189,248,0.28)] focus:outline-none disabled:opacity-60"
             />
           )}
           <button
             onClick={handleAdd}
             disabled={saving || !newEn.trim() || !newVi.trim()}
-            className={`flex ${
-              asPage ? "h-9 px-4" : "h-8 px-3"
-            } items-center justify-center gap-1.5 rounded-xl bg-emerald-500 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-40`}
+            className="flex h-8 items-center justify-center gap-1 rounded-lg bg-emerald-500 px-3.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-40"
           >
             {saving ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -343,18 +335,16 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
         </div>
 
         {/* Search & Category Filters */}
-        <div className={asPage ? "space-y-2.5" : "space-y-2 px-4 py-3"}>
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className={asPage ? "space-y-2" : "space-y-2 px-4 py-2.5"}>
+          <div className="flex flex-wrap items-center gap-2">
             <div className="relative flex min-w-0 flex-1 items-center">
-              <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]" />
+              <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
               <input
                 type="text"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Lọc thuật ngữ theo tiếng Anh, tiếng Việt hoặc ghi chú..."
-                className={`${
-                  asPage ? "h-9" : "h-8"
-                } w-full rounded-xl bg-[var(--bg-card)] pl-8 pr-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(245,158,11,0.24)] focus:outline-none`}
+                className="h-8 w-full rounded-lg bg-[var(--bg-card)] pl-8 pr-7 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(245,158,11,0.24)] focus:outline-none"
               />
               {q && (
                 <button
@@ -368,17 +358,17 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
               )}
             </div>
             {asPage && (
-              <span className="tabular-nums shrink-0 rounded-xl bg-[var(--bg-card)] px-3 py-2 text-[11px] font-medium text-[var(--text-muted)]">
-                Hiển thị {filtered.length} / {terms.length} mục
+              <span className="tabular-nums shrink-0 rounded-lg bg-[var(--bg-card)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-muted)]">
+                {filtered.length} / {terms.length} mục
               </span>
             )}
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1">
             {categories.map((c) => (
               <button
                 key={c}
                 onClick={() => setCatFilter(c)}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                   catFilter === c
                     ? "bg-amber-500/20 text-amber-300"
                     : "bg-[var(--bg-card)]/60 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -427,7 +417,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
               </div>
             </div>
           ) : (
-            <div className={asPage ? "space-y-1.5" : "space-y-1"}>
+            <div className="space-y-1">
               {filtered.map(({ term: t, originalIndex }) => {
                 const isEditing = editingIndex === originalIndex;
 
@@ -516,10 +506,10 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
                 return (
                   <div
                     key={`${t.en}-${originalIndex}`}
-                    className={`group grid items-center gap-3 rounded-xl bg-[var(--bg-card)] text-xs transition hover:bg-[var(--bg-elevated)] ${
+                    className={`group grid items-center gap-3 rounded-lg bg-[var(--bg-card)] text-xs transition hover:bg-[var(--bg-elevated)] ${
                       asPage
-                        ? "grid-cols-[minmax(170px,1fr)_minmax(210px,1.35fr)_132px_76px] px-4 py-2.5"
-                        : "grid-cols-[1fr_1fr_96px_64px] px-3.5 py-2"
+                        ? "grid-cols-[minmax(170px,1fr)_minmax(210px,1.35fr)_132px_76px] px-3.5 py-1.5"
+                        : "grid-cols-[1fr_1fr_96px_64px] px-3 py-1.5"
                     }`}
                   >
                     <span className="truncate font-medium text-[var(--text-primary)]">

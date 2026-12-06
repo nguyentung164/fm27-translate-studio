@@ -170,7 +170,7 @@ export default function App() {
       const onMove = (e: MouseEvent) => {
         const dx = e.clientX - startClientX;
         const vw = window.innerWidth;
-        const railW = zenModeRef.current ? 0 : 68;
+        const railW = zenModeRef.current ? 0 : 58;
         const reserve = 364 + railW; // 360px min Workbench + 4px net width of 2 dividers + rail
         if (which === "left") {
           const maxSidebar = Math.min(360, Math.max(195, vw - 300 - reserve));
@@ -205,7 +205,7 @@ export default function App() {
   useEffect(() => {
     const clampPanes = () => {
       const vw = window.innerWidth;
-      const railW = zenModeRef.current ? 0 : 56;
+      const railW = zenModeRef.current ? 0 : 58;
       const reserve = 364 + railW; // 360px min Workbench + 4px net width of 2 dividers + rail
       const maxSidebar = Math.min(360, Math.max(195, vw - 300 - reserve));
       const nextSidebar = Math.max(195, Math.min(maxSidebar, sidebarWidthRef.current));

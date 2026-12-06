@@ -55,35 +55,35 @@ export const ActivityRail: React.FC<ActivityRailProps> = ({
       shortLabel: "Biên tập",
       label: "Biên tập",
       shortcut: "Alt+1",
-      icon: <FileText className="h-[18px] w-[18px]" />,
+      icon: <FileText className="h-4 w-4" />,
     },
     {
       id: "batch",
       shortLabel: "Dịch AI",
       label: "Dịch hàng loạt AI",
       shortcut: "Alt+2",
-      icon: <Sparkles className="h-[18px] w-[18px]" />,
+      icon: <Sparkles className="h-4 w-4" />,
     },
     {
       id: "qa",
       shortLabel: "QA",
       label: "Kiểm tra QA & Vá biến",
       shortcut: "Alt+3",
-      icon: <ShieldAlert className="h-[18px] w-[18px]" />,
+      icon: <ShieldAlert className="h-4 w-4" />,
     },
     {
       id: "maintenance",
       shortLabel: "Bản vá",
       label: "Cập nhật bản vá & Sao lưu",
       shortcut: "Alt+4",
-      icon: <GitMerge className="h-[18px] w-[18px]" />,
+      icon: <GitMerge className="h-4 w-4" />,
     },
     {
       id: "glossary",
       shortLabel: "Từ điển",
       label: "Từ điển thuật ngữ FM",
       shortcut: "Alt+5",
-      icon: <BookOpen className="h-[18px] w-[18px]" />,
+      icon: <BookOpen className="h-4 w-4" />,
     },
   ];
 
@@ -92,7 +92,7 @@ export const ActivityRail: React.FC<ActivityRailProps> = ({
     shortLabel: "Cài đặt",
     label: "Tài khoản AI & Cài đặt",
     shortcut: "Alt+6",
-    icon: <Settings className="h-[18px] w-[18px]" />,
+    icon: <Settings className="h-4 w-4" />,
   };
 
   const getDetailLine = (item: RailItemConfig): string | null => {
@@ -171,12 +171,12 @@ export const ActivityRail: React.FC<ActivityRailProps> = ({
     return (
       <div
         key={item.id}
-        className="group relative flex w-full items-center justify-center px-1.5"
+        className="group relative flex w-full items-center justify-center px-1"
       >
         {isActive && (
           <span
             aria-hidden="true"
-            className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full bg-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.55)]"
+            className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.55)]"
           />
         )}
         <button
@@ -185,7 +185,7 @@ export const ActivityRail: React.FC<ActivityRailProps> = ({
           title={getTooltip(item)}
           aria-label={getTooltip(item)}
           aria-current={isActive ? "page" : undefined}
-          className={`relative flex w-full flex-col items-center justify-center gap-1 rounded-xl py-2 transition-all duration-150 focus:outline-none focus-visible:shadow-[0_0_0_2px_rgba(16,185,129,0.5)] ${
+          className={`relative flex w-full flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 transition-all duration-150 focus:outline-none focus-visible:shadow-[0_0_0_2px_rgba(16,185,129,0.5)] ${
             isActive
               ? "bg-[var(--bg-active)] text-emerald-400 shadow-[0_0_0_1px_rgba(16,185,129,0.2)]"
               : isBatchBackgroundActive
@@ -195,7 +195,7 @@ export const ActivityRail: React.FC<ActivityRailProps> = ({
         >
           {item.icon}
           <span
-            className={`max-w-full truncate px-0.5 text-[10px] leading-none tracking-tight ${
+            className={`max-w-full truncate px-0.5 text-[9.5px] leading-tight tracking-tight ${
               isActive ? "font-semibold" : "font-medium"
             }`}
           >
@@ -230,19 +230,19 @@ export const ActivityRail: React.FC<ActivityRailProps> = ({
   return (
     <aside
       aria-label="Thanh điều hướng Studio"
-      className="relative z-20 flex w-[68px] shrink-0 flex-col items-center justify-between bg-[var(--bg-surface)] py-2.5 select-none"
+      className="relative z-20 flex w-[58px] shrink-0 flex-col items-center justify-between bg-[var(--bg-surface)] py-2 select-none"
     >
       <nav
         aria-label="Các trang làm việc"
-        className="flex w-full flex-col items-center gap-1"
+        className="flex w-full flex-col items-center gap-0.5"
       >
         {topItems.map(renderButton)}
       </nav>
 
-      <div className="flex w-full flex-col items-center gap-2">
+      <div className="flex w-full flex-col items-center gap-1.5">
         <div
           aria-hidden="true"
-          className="h-[3px] w-6 rounded-full bg-[var(--bg-elevated)]"
+          className="h-[2px] w-5 rounded-full bg-[var(--bg-elevated)]"
         />
         {renderButton(settingsItem)}
       </div>
