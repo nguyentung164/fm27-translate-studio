@@ -11,11 +11,17 @@ Quản lý nhiều tài khoản **Google Gemini CLI** tách phiên độc lập 
 
 ![Kho tài khoản AI đa luồng](docs/screenshots/ai-pool-settings.png)
 
-### Chuyển nhanh tài khoản 1 chạm & Dịch hàng loạt tự xoay acc
+### Chuyển nhanh tài khoản 1 chạm & Dịch hàng loạt song song đa luồng
 
-| Chuyển nhanh tài khoản AI (góc dưới phải) | Dịch hàng loạt có tự xoay acc khi 429 / Quota |
+| Chuyển nhanh tài khoản AI (góc dưới phải) | Dịch hàng loạt song song (Parallel Workers) |
 | :---: | :---: |
 | ![Chuyển nhanh tài khoản AI](docs/screenshots/quick-switcher.png) | ![Dịch hàng loạt bằng AI đa tài khoản](docs/screenshots/batch-translate.png) |
+
+### AI Tự Vá Lỗi Thẻ Biến & Command Palette (`Ctrl+Shift+P`)
+
+| AI tự vá lỗi thẻ biến `[%...]` (Diff QA) | Command Palette tìm lệnh nhanh không dấu |
+| :---: | :---: |
+| ![AI tự vá lỗi thẻ biến](docs/screenshots/token-repair.png) | ![Command Palette](docs/screenshots/command-palette.png) |
 
 ## Tính năng chính
 
