@@ -1186,12 +1186,12 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
       aria-hidden={!active}
       className={
         active
-          ? "flex h-full min-h-0 flex-1 overflow-hidden bg-[var(--bg-canvas)]"
+          ? "flex h-full min-h-0 flex-1 overflow-hidden rounded-2xl bg-[var(--bg-canvas)]"
           : "hidden"
       }
     >
       {/* Left Control & Workers Column (Compact) */}
-      <aside className="studio-scroll flex w-[296px] shrink-0 flex-col space-y-2.5 overflow-y-auto bg-[var(--bg-surface)]/70 p-3">
+      <aside className="studio-scroll flex w-[296px] shrink-0 flex-col space-y-2.5 overflow-y-auto bg-[var(--bg-surface)] p-3 shadow-[inset_-1px_0_0_0_var(--hairline)]">
         {/* Studio Header */}
         <div className="flex items-center gap-2 px-0.5">
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-violet-500/18 text-violet-300">
@@ -1279,7 +1279,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                     onClick={() => setTargetFilter(opt.id)}
                     className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition disabled:opacity-50 ${
                       selected
-                        ? "bg-emerald-500/18 text-emerald-300 shadow-[0_0_0_1.5px_rgba(16,185,129,0.32)]"
+                        ? "bg-[var(--bg-active)] font-semibold text-emerald-400"
                         : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                     }`}
                   >
@@ -1309,7 +1309,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                   onClick={() => setTargetTopic(activeTopic)}
                   className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11.5px] font-medium transition disabled:opacity-50 ${
                     targetTopic === activeTopic
-                      ? "bg-sky-500/18 text-sky-300 shadow-[0_0_0_2px_rgba(56,189,248,0.32)]"
+                      ? "bg-[var(--bg-active)] font-semibold text-emerald-400"
                       : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -1326,7 +1326,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                   onClick={() => setTargetTopic("all")}
                   className={`rounded-xl px-2.5 py-1.5 text-[11.5px] font-medium transition disabled:opacity-50 ${
                     targetTopic === "all"
-                      ? "bg-emerald-500/18 text-emerald-300 shadow-[0_0_0_2px_rgba(16,185,129,0.32)]"
+                      ? "bg-[var(--bg-active)] font-semibold text-emerald-400"
                       : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -1357,7 +1357,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                   onClick={() => setLimit(opt.v)}
                   className={`tabular-nums rounded-lg py-1 text-xs font-semibold transition disabled:opacity-50 ${
                     limit === opt.v
-                      ? "bg-violet-500/20 text-violet-300 shadow-[0_0_0_1.5px_rgba(139,92,246,0.32)]"
+                      ? "bg-[var(--bg-active)] text-emerald-400"
                       : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -1386,7 +1386,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                   onClick={() => setChunkSize(opt.v)}
                   className={`tabular-nums rounded-lg py-1 text-xs font-semibold transition disabled:opacity-50 ${
                     chunkSize === opt.v
-                      ? "bg-sky-500/20 text-sky-300 shadow-[0_0_0_1.5px_rgba(56,189,248,0.32)]"
+                      ? "bg-[var(--bg-active)] text-emerald-400"
                       : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -1419,7 +1419,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                   }}
                   className={`tabular-nums rounded-xl py-1.5 text-[11.5px] font-semibold transition disabled:opacity-50 ${
                     concurrency === w
-                      ? "bg-emerald-500/20 text-emerald-300 shadow-[0_0_0_2px_rgba(16,185,129,0.3)]"
+                      ? "bg-[var(--bg-active)] text-emerald-400"
                       : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -1441,7 +1441,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                 onClick={() => setReviewBeforeApply(true)}
                 className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-left transition disabled:opacity-50 ${
                   reviewBeforeApply
-                    ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-[0_0_0_1.5px_rgba(16,185,129,0.35)]"
+                    ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -1470,7 +1470,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                 onClick={() => setReviewBeforeApply(false)}
                 className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-left transition disabled:opacity-50 ${
                   !reviewBeforeApply
-                    ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-[0_0_0_1.5px_rgba(139,92,246,0.4)]"
+                    ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -1778,7 +1778,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                     onClick={() => setReviewTab(tab.id)}
                     className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                       isSelected
-                        ? "bg-[var(--bg-active)] font-semibold text-emerald-300 shadow-[0_0_0_1px_rgba(16,185,129,0.22)]"
+                        ? "bg-[var(--bg-active)] font-semibold text-emerald-400"
                         : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                     }`}
                   >

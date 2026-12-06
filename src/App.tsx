@@ -197,7 +197,7 @@ export default function App() {
         const dx = e.clientX - startClientX;
         const vw = window.innerWidth;
         const railW = zenModeRef.current ? 0 : 48;
-        const reserve = 364 + railW; // 360px min Workbench + 4px net width of 2 dividers + rail
+        const reserve = 382 + railW; // 360px min Workbench + outer gutter + 2 rounded panel gaps + rail
         if (which === "left") {
           const maxSidebar = Math.min(360, Math.max(195, vw - 300 - reserve));
           const nextSidebar = Math.max(195, Math.min(maxSidebar, startW + dx));
@@ -232,7 +232,7 @@ export default function App() {
     const clampPanes = () => {
       const vw = window.innerWidth;
       const railW = zenModeRef.current ? 0 : 48;
-      const reserve = 364 + railW; // 360px min Workbench + 4px net width of 2 dividers + rail
+      const reserve = 382 + railW; // 360px min Workbench + outer gutter + 2 rounded panel gaps + rail
       const maxSidebar = Math.min(360, Math.max(195, vw - 300 - reserve));
       const nextSidebar = Math.max(195, Math.min(maxSidebar, sidebarWidthRef.current));
       const maxList = Math.min(780, Math.max(300, vw - nextSidebar - reserve));
@@ -1548,7 +1548,7 @@ export default function App() {
   const hasUnsavedChanges = (stats?.modified ?? 0) > 0;
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-chrome)] text-[var(--text-primary)]">
       <TitleBar
         stats={stats}
         saving={saving}
@@ -1569,7 +1569,7 @@ export default function App() {
 
       {/* Crash-Recovery Session Restore Banner */}
       {stats?.loaded && recoveryPrompt && (
-        <div className="animate-fade-slide flex flex-wrap items-center justify-between gap-2 bg-amber-500/14 px-4 py-2 text-xs">
+        <div className="animate-fade-slide mx-2 mb-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-500/14 px-3.5 py-2 text-xs">
           <div className="flex items-center gap-2 text-amber-200">
             <RotateCcw className="h-4 w-4 shrink-0 text-amber-400" />
             <span>
@@ -1615,226 +1615,8 @@ export default function App() {
 
       {!stats?.loaded ? (
         activePage === "settings" ? (
-          <div className="flex min-h-0 flex-1 overflow-hidden">
-            <SettingsModal
-              open={true}
-              asPage
-              initialTab={settingsTab}
-              config={config}
-              stats={stats}
-              onSaveSettings={handleSaveSettings}
-              onSwitchLtc={handleBrowseLtc}
-              onSwitchEnRef={handleSwitchEnRef}
-              onSaveLtcAs={handleSaveLtcAs}
-              onExportLtf={handleExportLtf}
-              onExportJsonPatch={handleExportJsonPatch}
-              onExportCsv={handleExportCsv}
-              onImportPatch={handleImportPatch}
-              onOpenDeploy={() => setDeployOpen(true)}
-              onNotify={notify}
-            />
-          </div>
-        ) : activePage === "glossary" ? (
-          <div className="flex min-h-0 flex-1 overflow-hidden">
-            <GlossaryModal
-              open={true}
-              asPage
-              terms={config?.glossary ?? []}
-              onSaveTerms={handleSaveGlossary}
-              onImportedTerms={(terms) =>
-                setConfig((prev) => (prev ? { ...prev, glossary: terms } : prev))
-              }
-            />
-          </div>
-        ) : (
-          <WelcomeScreen
-            detected={detected}
-            loading={loadingWorkspace}
-            onQuickOpenDetected={() => {
-              if (detected?.ltc_path) openFiles(detected.ltc_path, detected.en_path);
-            }}
-            onBrowseOpen={handleBrowseLtc}
-          />
-        )
-      ) : (
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          {!(activePage === "editor" && zenMode) && (
-            <ActivityRail
-              activePage={activePage}
-              stats={stats}
-              batchRunning={batchStatus.running}
-              batchDraftCount={batchStatus.draftCount}
-              onSelectPage={goToPage}
-            />
-          )}
-
-          {/* 1. Editor Page (kept mounted so scroll/selection/navRef stay alive) */}
-          <div
-            className={
-              activePage === "editor"
-                ? "flex min-h-0 min-w-0 flex-1 overflow-hidden"
-                : "hidden"
-            }
-          >
-            <div className={zenMode ? "hidden" : "flex min-h-0 shrink-0"}>
-              <Sidebar
-                width={sidebarWidth}
-                stats={stats}
-                activeFilter={filter}
-                activeTopic={topic}
-                onSelectFilter={(f) => setFilter(f)}
-                onSelectTopic={(t) => setTopic(t)}
-                onFixAllLegacy={handleFixAllLegacy}
-                onAddMissingKeys={handleAddMissingKeys}
-                onOpenAutoFillTm={() => setAutoFillTmOpen(true)}
-              />
-
-              {/* Invisible No-Border Resize Handle 1 (Sidebar <-> EntryList) */}
-              <div
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  startDragDivider("left", e.clientX);
-                }}
-                onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_W)}
-                title="Kéo để chỉnh độ rộng thanh trái · Nhấp đúp để đặt lại"
-                className="group relative z-20 -mx-1 flex w-2.5 shrink-0 cursor-col-resize items-center justify-center"
-              >
-                <div
-                  className={`h-full w-[2px] rounded-full transition-all ${
-                    draggingDivider === "left"
-                      ? "bg-emerald-400 opacity-100 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
-                      : "bg-emerald-400/70 opacity-0 group-hover:opacity-100"
-                  }`}
-                />
-              </div>
-
-              <EntryList
-                width={listWidth}
-                loaded={stats.loaded}
-                filter={filter}
-                topic={topic}
-                search={search}
-                searchScope={searchScope}
-                useRegex={useRegex}
-                caseSensitive={caseSensitive}
-                sortBy={sortBy}
-                maxEnLen={maxEnLen}
-                selectedIndex={selectedIndex}
-                revision={listRevision}
-                searchInputRef={searchInputRef}
-                onClearTopic={() => setTopic("all")}
-                onSearchChange={setSearch}
-                onSearchScopeChange={setSearchScope}
-                onToggleRegex={() => setUseRegex((v) => !v)}
-                onToggleCase={() => setCaseSensitive((v) => !v)}
-                onSortChange={setSortBy}
-                onMaxEnLenChange={setMaxEnLen}
-                onSelectRow={handleSelectRow}
-                onToggleBookmark={handleToggleBookmark}
-                onProvideNavigation={handleProvideNav}
-              />
-
-              {/* Invisible No-Border Resize Handle 2 (EntryList <-> Workbench) */}
-              <div
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  startDragDivider("right", e.clientX);
-                }}
-                onDoubleClick={() => setListWidth(DEFAULT_LIST_W)}
-                title="Kéo để chỉnh độ rộng danh sách · Nhấp đúp để đặt lại"
-                className="group relative z-20 -mx-1 flex w-2.5 shrink-0 cursor-col-resize items-center justify-center"
-              >
-                <div
-                  className={`h-full w-[2px] rounded-full transition-all ${
-                    draggingDivider === "right"
-                      ? "bg-emerald-400 opacity-100 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
-                      : "bg-emerald-400/70 opacity-0 group-hover:opacity-100"
-                  }`}
-                />
-              </div>
-            </div>
-
-            <Workbench
-              detail={detail}
-              glossary={config?.glossary ?? []}
-              aiProviderLabel={aiProviderLabel}
-              zenMode={zenMode}
-              modalOpen={anyModalOpen || activePage !== "editor"}
-              onToggleZenMode={handleToggleZenMode}
-              onCommit={handleCommitEntry}
-              onRevert={handleRevertEntry}
-              onToggleBookmark={handleToggleBookmark}
-              onFixLegacyMale={handleFixEntryLegacy}
-              onJumpRelative={(delta) => navRef.current.jumpRelative(delta)}
-              onNotify={notify}
-              flushRef={flushDraftRef}
-            />
-          </div>
-
-          {/* 2. Batch Studio Page (ALWAYS mounted so background batch jobs keep running) */}
-          <BatchStudioPage
-            active={activePage === "batch"}
-            currentFilter={filter}
-            activeTopic={topic}
-            stats={stats}
-            ai={config?.ai}
-            savingLtc={saving}
-            restoredDrafts={restoredDrafts}
-            onRestoredDraftsConsumed={handleConsumeRestoredDrafts}
-            onDraftsChange={handleBatchDraftsChange}
-            onRunningChange={handleBatchRunningChange}
-            onOpenSettings={handleOpenAiSettings}
-            onOpenAutoFillTm={() => setAutoFillTmOpen(true)}
-            onApplied={handleWorkspaceMutated}
-            onSaveLtc={handleSaveLtc}
-            onJumpToEditor={jumpToEditorEntry}
-            onNotify={notify}
-          />
-
-          {/* 3. QA Studio Page */}
-          {activePage === "qa" && (
-            <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-              <QaStudioPage
-                activeTab={qaSubTab}
-                onSelectTab={setQaSubTab}
-                brokenCount={stats.broken_tokens}
-                onApplied={handleWorkspaceMutated}
-                onJumpToIndex={jumpToEditorEntry}
-                onNotify={notify}
-              />
-            </div>
-          )}
-
-          {/* 4. Maintenance Studio Page */}
-          {activePage === "maintenance" && (
-            <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-              <MaintenanceStudioPage
-                activeTab={maintenanceSubTab}
-                onSelectTab={setMaintenanceSubTab}
-                onApplied={handleWorkspaceMutated}
-                onNotify={notify}
-              />
-            </div>
-          )}
-
-          {/* 5. Glossary Page */}
-          {activePage === "glossary" && (
-            <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-              <GlossaryModal
-                open={true}
-                asPage
-                terms={config?.glossary ?? []}
-                onSaveTerms={handleSaveGlossary}
-                onImportedTerms={(terms) =>
-                  setConfig((prev) => (prev ? { ...prev, glossary: terms } : prev))
-                }
-              />
-            </div>
-          )}
-
-          {/* 6. Settings & AI Accounts Page */}
-          {activePage === "settings" && (
-            <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          <div className="flex min-h-0 flex-1 overflow-hidden px-2 pb-2">
+            <div className="flex min-h-0 flex-1 overflow-hidden rounded-2xl bg-[var(--bg-surface)]">
               <SettingsModal
                 open={true}
                 asPage
@@ -1853,13 +1635,246 @@ export default function App() {
                 onNotify={notify}
               />
             </div>
+          </div>
+        ) : activePage === "glossary" ? (
+          <div className="flex min-h-0 flex-1 overflow-hidden px-2 pb-2">
+            <div className="flex min-h-0 flex-1 overflow-hidden rounded-2xl bg-[var(--bg-surface)]">
+              <GlossaryModal
+                open={true}
+                asPage
+                terms={config?.glossary ?? []}
+                onSaveTerms={handleSaveGlossary}
+                onImportedTerms={(terms) =>
+                  setConfig((prev) => (prev ? { ...prev, glossary: terms } : prev))
+                }
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 overflow-hidden px-2 pb-2">
+            <div className="flex min-h-0 flex-1 overflow-hidden rounded-2xl bg-[var(--bg-surface)]">
+              <WelcomeScreen
+                detected={detected}
+                loading={loadingWorkspace}
+                onQuickOpenDetected={() => {
+                  if (detected?.ltc_path) openFiles(detected.ltc_path, detected.en_path);
+                }}
+                onBrowseOpen={handleBrowseLtc}
+              />
+            </div>
+          </div>
+        )
+      ) : (
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {!(activePage === "editor" && zenMode) && (
+            <ActivityRail
+              activePage={activePage}
+              stats={stats}
+              batchRunning={batchStatus.running}
+              batchDraftCount={batchStatus.draftCount}
+              onSelectPage={goToPage}
+            />
           )}
+
+          {/* Main Floating Rounded Workspace Stage */}
+          <div
+            className={`flex min-h-0 min-w-0 flex-1 overflow-hidden pb-1 pr-2 ${
+              activePage === "editor" && zenMode ? "pl-2" : ""
+            }`}
+          >
+            {/* 1. Editor Page (kept mounted so scroll/selection/navRef stay alive) */}
+            <div
+              className={
+                activePage === "editor"
+                  ? "flex min-h-0 min-w-0 flex-1 overflow-hidden"
+                  : "hidden"
+              }
+            >
+              <div className={zenMode ? "hidden" : "flex min-h-0 shrink-0"}>
+                <Sidebar
+                  width={sidebarWidth}
+                  stats={stats}
+                  activeFilter={filter}
+                  activeTopic={topic}
+                  onSelectFilter={(f) => setFilter(f)}
+                  onSelectTopic={(t) => setTopic(t)}
+                  onFixAllLegacy={handleFixAllLegacy}
+                  onAddMissingKeys={handleAddMissingKeys}
+                  onOpenAutoFillTm={() => setAutoFillTmOpen(true)}
+                />
+
+                {/* Subtle Gutter Resize Handle 1 (Sidebar <-> EntryList) */}
+                <div
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    startDragDivider("left", e.clientX);
+                  }}
+                  onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_W)}
+                  title="Kéo để chỉnh độ rộng thanh trái · Nhấp đúp để đặt lại"
+                  className="group relative z-20 flex w-2 shrink-0 cursor-col-resize items-center justify-center"
+                >
+                  <div
+                    className={`h-12 w-[3px] rounded-full transition-all ${
+                      draggingDivider === "left"
+                        ? "h-full bg-emerald-400 opacity-100 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
+                        : "bg-emerald-400/70 opacity-0 group-hover:opacity-100"
+                    }`}
+                  />
+                </div>
+
+                <EntryList
+                  width={listWidth}
+                  loaded={stats.loaded}
+                  filter={filter}
+                  topic={topic}
+                  search={search}
+                  searchScope={searchScope}
+                  useRegex={useRegex}
+                  caseSensitive={caseSensitive}
+                  sortBy={sortBy}
+                  maxEnLen={maxEnLen}
+                  selectedIndex={selectedIndex}
+                  revision={listRevision}
+                  searchInputRef={searchInputRef}
+                  onClearTopic={() => setTopic("all")}
+                  onSearchChange={setSearch}
+                  onSearchScopeChange={setSearchScope}
+                  onToggleRegex={() => setUseRegex((v) => !v)}
+                  onToggleCase={() => setCaseSensitive((v) => !v)}
+                  onSortChange={setSortBy}
+                  onMaxEnLenChange={setMaxEnLen}
+                  onSelectRow={handleSelectRow}
+                  onToggleBookmark={handleToggleBookmark}
+                  onProvideNavigation={handleProvideNav}
+                />
+
+                {/* Subtle Gutter Resize Handle 2 (EntryList <-> Workbench) */}
+                <div
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    startDragDivider("right", e.clientX);
+                  }}
+                  onDoubleClick={() => setListWidth(DEFAULT_LIST_W)}
+                  title="Kéo để chỉnh độ rộng danh sách · Nhấp đúp để đặt lại"
+                  className="group relative z-20 flex w-2 shrink-0 cursor-col-resize items-center justify-center"
+                >
+                  <div
+                    className={`h-12 w-[3px] rounded-full transition-all ${
+                      draggingDivider === "right"
+                        ? "h-full bg-emerald-400 opacity-100 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
+                        : "bg-emerald-400/70 opacity-0 group-hover:opacity-100"
+                    }`}
+                  />
+                </div>
+              </div>
+
+              <Workbench
+                detail={detail}
+                glossary={config?.glossary ?? []}
+                aiProviderLabel={aiProviderLabel}
+                zenMode={zenMode}
+                modalOpen={anyModalOpen || activePage !== "editor"}
+                onToggleZenMode={handleToggleZenMode}
+                onCommit={handleCommitEntry}
+                onRevert={handleRevertEntry}
+                onToggleBookmark={handleToggleBookmark}
+                onFixLegacyMale={handleFixEntryLegacy}
+                onJumpRelative={(delta) => navRef.current.jumpRelative(delta)}
+                onNotify={notify}
+                flushRef={flushDraftRef}
+              />
+            </div>
+
+            {/* 2. Batch Studio Page (ALWAYS mounted so background batch jobs keep running) */}
+            <BatchStudioPage
+              active={activePage === "batch"}
+              currentFilter={filter}
+              activeTopic={topic}
+              stats={stats}
+              ai={config?.ai}
+              savingLtc={saving}
+              restoredDrafts={restoredDrafts}
+              onRestoredDraftsConsumed={handleConsumeRestoredDrafts}
+              onDraftsChange={handleBatchDraftsChange}
+              onRunningChange={handleBatchRunningChange}
+              onOpenSettings={handleOpenAiSettings}
+              onOpenAutoFillTm={() => setAutoFillTmOpen(true)}
+              onApplied={handleWorkspaceMutated}
+              onSaveLtc={handleSaveLtc}
+              onJumpToEditor={jumpToEditorEntry}
+              onNotify={notify}
+            />
+
+            {/* 3. QA Studio Page */}
+            {activePage === "qa" && (
+              <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-2xl bg-[var(--bg-surface)]">
+                <QaStudioPage
+                  activeTab={qaSubTab}
+                  onSelectTab={setQaSubTab}
+                  brokenCount={stats.broken_tokens}
+                  onApplied={handleWorkspaceMutated}
+                  onJumpToIndex={jumpToEditorEntry}
+                  onNotify={notify}
+                />
+              </div>
+            )}
+
+            {/* 4. Maintenance Studio Page */}
+            {activePage === "maintenance" && (
+              <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-2xl bg-[var(--bg-surface)]">
+                <MaintenanceStudioPage
+                  activeTab={maintenanceSubTab}
+                  onSelectTab={setMaintenanceSubTab}
+                  onApplied={handleWorkspaceMutated}
+                  onNotify={notify}
+                />
+              </div>
+            )}
+
+            {/* 5. Glossary Page */}
+            {activePage === "glossary" && (
+              <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-2xl bg-[var(--bg-surface)]">
+                <GlossaryModal
+                  open={true}
+                  asPage
+                  terms={config?.glossary ?? []}
+                  onSaveTerms={handleSaveGlossary}
+                  onImportedTerms={(terms) =>
+                    setConfig((prev) => (prev ? { ...prev, glossary: terms } : prev))
+                  }
+                />
+              </div>
+            )}
+
+            {/* 6. Settings & AI Accounts Page */}
+            {activePage === "settings" && (
+              <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-2xl bg-[var(--bg-surface)]">
+                <SettingsModal
+                  open={true}
+                  asPage
+                  initialTab={settingsTab}
+                  config={config}
+                  stats={stats}
+                  onSaveSettings={handleSaveSettings}
+                  onSwitchLtc={handleBrowseLtc}
+                  onSwitchEnRef={handleSwitchEnRef}
+                  onSaveLtcAs={handleSaveLtcAs}
+                  onExportLtf={handleExportLtf}
+                  onExportJsonPatch={handleExportJsonPatch}
+                  onExportCsv={handleExportCsv}
+                  onImportPatch={handleImportPatch}
+                  onOpenDeploy={() => setDeployOpen(true)}
+                  onNotify={notify}
+                />
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {/* Slim Studio Status Footer (No-Border) */}
+      {/* Slim Studio Status Footer (Seamless Chrome Frame) */}
       {stats?.loaded && (
-        <footer className="flex h-6 shrink-0 select-none items-center justify-between bg-[var(--bg-surface)] px-3.5 text-[10.5px] text-[var(--text-muted)]">
+        <footer className="flex h-7 shrink-0 select-none items-center justify-between bg-[var(--bg-chrome)] px-3.5 text-[10.5px] text-[var(--text-muted)]">
           <div className="flex min-w-0 items-center gap-3">
             <span className="truncate font-mono">{stats.ltc_path}</span>
             <span className="hidden text-emerald-400/90 md:inline">

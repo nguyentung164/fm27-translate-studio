@@ -361,7 +361,7 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
                     onClick={() => setLimit(opt.value)}
                     className={`tabular-nums rounded-lg px-2.5 py-1 text-[11.5px] font-semibold transition disabled:opacity-45 ${
                       limit === opt.value
-                        ? "bg-violet-500/24 text-violet-200 shadow-[0_0_0_2px_rgba(139,92,246,0.28)]"
+                        ? "bg-[var(--bg-active)] text-emerald-400"
                         : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                     }`}
                   >

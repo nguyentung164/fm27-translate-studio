@@ -331,7 +331,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
 
   if (!detail) {
     return (
-      <main className="flex flex-1 flex-col items-center justify-center bg-[var(--bg-canvas)] p-10 text-center">
+      <main className="flex flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl bg-[var(--bg-surface)] p-10 text-center">
         {zenMode && (
           <button
             onClick={onToggleZenMode}
@@ -423,9 +423,9 @@ export const Workbench: React.FC<WorkbenchProps> = ({
   const showPreview = Boolean(detail.english || draft);
 
   return (
-    <main className="studio-scroll flex min-w-0 flex-1 flex-col overflow-y-auto bg-[var(--bg-canvas)]">
-      {/* Top Action & Metadata Bar (Compact No-Border) */}
-      <div className="sticky top-0 z-10 shrink-0 bg-[var(--bg-surface)]/88 px-3.5 py-1.5 backdrop-blur-md">
+    <main className="studio-scroll flex min-w-0 flex-1 flex-col overflow-y-auto rounded-2xl bg-[var(--bg-surface)]">
+      {/* Top Action & Metadata Bar (Seamless Rounded Panel Header) */}
+      <div className="sticky top-0 z-10 shrink-0 bg-[var(--bg-surface)]/92 px-3.5 py-2 shadow-[inset_0_-1px_0_0_var(--hairline)] backdrop-blur-md">
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {zenMode && (
@@ -895,9 +895,9 @@ export const Workbench: React.FC<WorkbenchProps> = ({
             </div>
 
             {uiKind === "button" ? (
-              <div className="flex items-center justify-center rounded-xl bg-black/28 px-4 py-4">
+              <div className="flex items-center justify-center rounded-xl bg-[var(--bg-input)] px-4 py-4">
                 <div
-                  className={`inline-flex max-w-full items-center justify-center rounded-lg bg-[#1c273b] px-4 py-2 text-center text-[13px] font-semibold tracking-wide text-[#f3ede0] shadow-[0_6px_18px_rgba(0,0,0,0.42)] ${
+                  className={`inline-flex max-w-full items-center justify-center rounded-lg bg-[#1c273b] px-4 py-2 text-center text-[13px] font-semibold tracking-wide text-[#f3ede0] shadow-[0_6px_16px_rgba(15,23,42,0.28)] ${
                     overflowRisk === "high"
                       ? "shadow-[0_0_0_2px_rgba(244,63,94,0.5)]"
                       : overflowRisk === "warn"
@@ -960,7 +960,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
             {/* Live Overflow Meter Bar */}
             {displayedEnLen > 0 && (
               <div className="mt-2.5 space-y-1.5">
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/25">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
                   <div
                     className={`h-full rounded-full transition-all duration-200 ${
                       overflowRisk === "high"

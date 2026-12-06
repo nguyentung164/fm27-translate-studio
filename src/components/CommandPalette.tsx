@@ -268,7 +268,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                           cmd.disabled
                             ? "cursor-not-allowed opacity-40"
                             : isActive
-                            ? "bg-emerald-500/16 text-[var(--text-primary)] shadow-[0_0_0_2px_rgba(16,185,129,0.22)]"
+                            ? "bg-[var(--bg-active)] text-[var(--text-primary)]"
                             : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
                         }`}
                       >

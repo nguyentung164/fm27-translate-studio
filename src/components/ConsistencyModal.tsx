@@ -343,7 +343,7 @@ export const ConsistencyModal: React.FC<ConsistencyModalProps> = ({
                       onClick={() => setSelectedId(g.id)}
                       className={`w-full rounded-xl p-2.5 text-left transition ${
                         isActive
-                          ? "bg-emerald-500/14 shadow-[0_0_0_2px_rgba(16,185,129,0.3)]"
+                          ? "bg-[var(--bg-active)]"
                           : "bg-[var(--bg-card)] hover:bg-[var(--bg-elevated)]"
                       }`}
                     >
@@ -451,7 +451,7 @@ export const ConsistencyModal: React.FC<ConsistencyModalProps> = ({
                         onClick={() => setTargetVi(v.text)}
                         className={`cursor-pointer rounded-2xl p-3 transition ${
                           isWinner
-                            ? "bg-emerald-500/14 shadow-[0_0_0_2px_rgba(16,185,129,0.34)]"
+                            ? "bg-[var(--bg-active)]"
                             : "bg-[var(--bg-card)] hover:bg-[var(--bg-elevated)]"
                         }`}
                       >

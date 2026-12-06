@@ -210,7 +210,7 @@ export const ActivityRail: React.FC<ActivityRailProps> = ({
   return (
     <aside
       aria-label="Thanh điều hướng Studio"
-      className="relative z-20 flex w-12 shrink-0 flex-col items-center justify-between bg-[var(--bg-rail)] py-2.5 select-none"
+      className="relative z-20 flex w-12 shrink-0 flex-col items-center justify-between bg-[var(--bg-chrome)] py-2 select-none"
     >
       <nav
         aria-label="Các trang làm việc"
@@ -222,7 +222,7 @@ export const ActivityRail: React.FC<ActivityRailProps> = ({
       <div className="flex w-full flex-col items-center gap-2">
         <div
           aria-hidden="true"
-          className="h-[2px] w-4 rounded-full bg-[var(--text-muted)]/25"
+          className="h-[2px] w-4 rounded-full bg-[var(--text-muted)]/20"
         />
         {renderButton(settingsItem)}
       </div>

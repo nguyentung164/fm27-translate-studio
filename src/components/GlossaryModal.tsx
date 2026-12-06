@@ -267,9 +267,11 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
           : "animate-fade-slide flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
       }
     >
-      {/* Header (Compact) */}
+      {/* Header (Unified Studio Header) */}
       <div
-        className={`bg-[var(--bg-card)]/60 ${asPage ? "px-4 py-2.5" : "px-5 py-3"}`}
+        className={`bg-[var(--bg-surface)] shadow-[inset_0_-1px_0_0_var(--hairline)] ${
+          asPage ? "px-4 py-2.5" : "px-5 py-3"
+        }`}
       >
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">

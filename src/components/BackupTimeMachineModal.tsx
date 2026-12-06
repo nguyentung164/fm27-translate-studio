@@ -301,7 +301,7 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
                     }}
                     className={`cursor-pointer rounded-xl p-2 transition ${
                       isSelected
-                        ? "bg-emerald-500/14 shadow-[0_0_0_2px_rgba(16,185,129,0.3)]"
+                        ? "bg-[var(--bg-active)]"
                         : "bg-[var(--bg-card)] hover:bg-[var(--bg-elevated)]"
                     }`}
                   >

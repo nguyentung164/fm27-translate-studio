@@ -618,9 +618,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           : "animate-fade-slide flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
       }
     >
-      {/* Top Header + Clean Tonal Tab Switcher (Compact Full-Width) */}
+      {/* Top Header + Clean Tonal Tab Switcher (Unified Studio Header) */}
       <div
-        className={`bg-[var(--bg-card)]/65 ${asPage ? "px-4 py-2.5" : "px-5 py-3"}`}
+        className={`bg-[var(--bg-surface)] shadow-[inset_0_-1px_0_0_var(--hairline)] ${
+          asPage ? "px-4 py-2.5" : "px-5 py-3"
+        }`}
       >
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -638,27 +640,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="flex items-center rounded-lg bg-[var(--bg-input)] p-0.5">
+            <div className="flex items-center gap-0.5 rounded-xl bg-[var(--bg-input)] p-1">
               <button
                 onClick={() => setTab("ai")}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                   tab === "ai"
-                    ? "bg-emerald-500/18 text-emerald-300"
+                    ? "bg-[var(--bg-card)] font-semibold text-[var(--text-primary)] shadow-xs"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <Users className="h-3.5 w-3.5" />
+                <Users className={`h-3.5 w-3.5 ${tab === "ai" ? "text-emerald-400" : ""}`} />
                 <span>Tài khoản AI ({ai.profiles.length})</span>
               </button>
               <button
                 onClick={() => setTab("files")}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                   tab === "files"
-                    ? "bg-sky-500/18 text-sky-300"
+                    ? "bg-[var(--bg-card)] font-semibold text-[var(--text-primary)] shadow-xs"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <FolderOpen className="h-3.5 w-3.5" />
+                <FolderOpen className={`h-3.5 w-3.5 ${tab === "files" ? "text-emerald-400" : ""}`} />
                 <span>Tệp &amp; Sao lưu</span>
               </button>
             </div>
@@ -828,7 +830,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             onClick={() => setBulkCliCountText(String(n))}
                             className={`tabular-nums rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                               bulkCliCountText.trim() === String(n)
-                                ? "bg-sky-500/24 text-sky-200 shadow-[0_0_0_2px_rgba(56,189,248,0.28)]"
+                                ? "bg-[var(--bg-active)] text-emerald-400"
                                 : "bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                             }`}
                           >
@@ -1692,7 +1694,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
       {/* Footer */}
       <div
-        className={`bg-[var(--bg-card)]/65 ${asPage ? "px-4 py-2.5" : "px-5 py-2.5"}`}
+        className={`bg-[var(--bg-surface)] shadow-[inset_0_1px_0_0_var(--hairline)] ${
+          asPage ? "px-4 py-2.5" : "px-5 py-2.5"
+        }`}
       >
         <div className="flex w-full items-center justify-between gap-2">
           <div className="text-[11px] text-[var(--text-muted)]">

@@ -280,26 +280,26 @@ export const EntryList: React.FC<EntryListProps> = ({
   return (
     <section
       style={{ width: `${width}px` }}
-      className="flex shrink-0 flex-col bg-[var(--bg-canvas)]"
+      className="flex shrink-0 flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)]"
     >
-      {/* Search & Scope Header (Compact No-Border Tonal) */}
-      <div className="shrink-0 space-y-1.5 bg-[var(--bg-surface)]/55 p-2">
+      {/* Unified Search, Scope & Sort Header */}
+      <div className="shrink-0 space-y-2 bg-[var(--bg-surface)] p-2.5 shadow-[inset_0_-1px_0_0_var(--hairline)]">
         <div className="relative flex items-center">
-          <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+          <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]" />
           <input
             ref={searchInputRef}
             type="text"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={SCOPE_PLACEHOLDERS[searchScope]}
-            className="h-8 w-full rounded-lg bg-[var(--bg-card)] pl-8 pr-20 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-shadow focus:shadow-[0_0_0_2px_rgba(16,185,129,0.28)] focus:outline-none"
+            className="h-8.5 w-full rounded-xl bg-[var(--bg-input)] pl-8.5 pr-20 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-shadow focus:shadow-[0_0_0_2px_rgba(16,185,129,0.28)] focus:outline-none"
           />
-          <div className="absolute right-1 flex items-center gap-0.5">
+          <div className="absolute right-1.5 flex items-center gap-0.5">
             {search && (
               <button
                 onClick={() => onSearchChange("")}
                 title="Xóa từ khóa"
-                className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="flex h-6 w-6 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -307,9 +307,9 @@ export const EntryList: React.FC<EntryListProps> = ({
             <button
               onClick={onToggleCase}
               title="Phân biệt chữ HOA / thường"
-              className={`flex h-6 w-6 items-center justify-center rounded-md text-xs transition ${
+              className={`flex h-6 w-6 items-center justify-center rounded-lg text-xs transition ${
                 caseSensitive
-                  ? "bg-emerald-500/22 text-emerald-300"
+                  ? "bg-[var(--bg-active)] text-emerald-400"
                   : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -318,9 +318,9 @@ export const EntryList: React.FC<EntryListProps> = ({
             <button
               onClick={onToggleRegex}
               title="Tìm bằng biểu thức chính quy (Regex)"
-              className={`flex h-6 w-6 items-center justify-center rounded-md text-xs transition ${
+              className={`flex h-6 w-6 items-center justify-center rounded-lg text-xs transition ${
                 useRegex
-                  ? "bg-sky-500/22 text-sky-300"
+                  ? "bg-[var(--bg-active)] text-emerald-400"
                   : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -336,9 +336,9 @@ export const EntryList: React.FC<EntryListProps> = ({
                 key={sc.id}
                 title={sc.tip}
                 onClick={() => handleScopeClick(sc.id)}
-                className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                className={`rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
                   searchScope === sc.id
-                    ? "bg-emerald-500/20 font-semibold text-emerald-300"
+                    ? "bg-[var(--bg-active)] font-semibold text-emerald-400"
                     : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]"
                 }`}
               >
@@ -352,7 +352,7 @@ export const EntryList: React.FC<EntryListProps> = ({
               <button
                 onClick={onClearTopic}
                 title="Bỏ lọc chủ đề Game"
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-500/18 px-2 py-0.5 text-[10.5px] font-semibold text-sky-300 transition hover:bg-sky-500/28"
+                className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-active)] px-2 py-0.5 text-[10.5px] font-semibold text-emerald-400 transition hover:bg-emerald-500/22"
               >
                 <span>Chủ đề: {TOPIC_LABELS[topic]}</span>
                 <X className="h-3 w-3" />
@@ -365,15 +365,15 @@ export const EntryList: React.FC<EntryListProps> = ({
           </div>
         </div>
 
-        {/* Compact Sort & Max-Length Quick Filter Row */}
-        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 text-[11px]">
-          <div className="flex items-center gap-1">
+        {/* Cohesive Sort Pill & Segmented Length Filter Row */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+          <div className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-input)] px-2 py-1 text-[var(--text-secondary)]">
             <ArrowUpDown className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
             <select
               value={sortBy}
               onChange={(e) => onSortChange(e.target.value as SortKind)}
               title="Sắp xếp danh sách chuỗi"
-              className="rounded-md bg-[var(--bg-card)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] focus:outline-none"
+              className="cursor-pointer bg-transparent text-[11px] font-medium text-[var(--text-secondary)] focus:outline-none"
             >
               <option value="default">Thứ tự file</option>
               <option value="en_len_asc">Ngắn → Dài (ưu tiên UI)</option>
@@ -384,31 +384,36 @@ export const EntryList: React.FC<EntryListProps> = ({
             </select>
           </div>
 
-          <div className="flex items-center gap-0.5">
+          <div className="inline-flex items-center gap-0.5 rounded-lg bg-[var(--bg-input)] p-0.5">
             {[
               { val: 0, label: "Mọi dài" },
               { val: 25, label: "≤25" },
               { val: 50, label: "≤50" },
               { val: 100, label: "≤100" },
-            ].map((opt) => (
-              <button
-                key={opt.val}
-                type="button"
-                onClick={() => onMaxEnLenChange(opt.val)}
-                title={
-                  opt.val === 0
-                    ? "Hiển thị mọi độ dài chuỗi"
-                    : `Chỉ hiện chuỗi gốc EN ≤ ${opt.val} ký tự`
-                }
-                className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums transition ${
-                  maxEnLen === opt.val
-                    ? "bg-sky-500/20 font-semibold text-sky-300"
-                    : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+            ].map((opt) => {
+              const active = maxEnLen === opt.val;
+              return (
+                <button
+                  key={opt.val}
+                  type="button"
+                  onClick={() => onMaxEnLenChange(opt.val)}
+                  title={
+                    opt.val === 0
+                      ? "Hiển thị mọi độ dài chuỗi"
+                      : `Chỉ hiện chuỗi gốc EN ≤ ${opt.val} ký tự`
+                  }
+                  className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums transition ${
+                    active
+                      ? opt.val === 0
+                        ? "bg-[var(--bg-elevated)] font-semibold text-[var(--text-primary)]"
+                        : "bg-[var(--bg-active)] font-semibold text-emerald-400"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -457,11 +462,9 @@ export const EntryList: React.FC<EntryListProps> = ({
                   >
                     <div
                       onClick={() => onSelectRow(row, absPos)}
-                      className={`group relative flex h-full cursor-pointer flex-col justify-center rounded-lg px-2.5 transition-colors ${
+                      className={`group relative flex h-full cursor-pointer flex-col justify-center rounded-xl px-2.5 transition-colors ${
                         selected
                           ? "bg-[var(--bg-active)]"
-                          : absPos % 2 === 1
-                          ? "bg-[var(--bg-surface)]/45 hover:bg-[var(--bg-hover)]"
                           : "hover:bg-[var(--bg-hover)]"
                       }`}
                     >

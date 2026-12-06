@@ -37,8 +37,8 @@ export const QaStudioPage: React.FC<QaStudioPageProps> = ({
 }) => {
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-canvas)]">
-      {/* Compact Tonal Top Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface)] px-4 py-2">
+      {/* Unified Studio Top Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface)] px-4 py-2.5 shadow-[inset_0_-1px_0_0_var(--hairline)]">
         <div className="flex items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/14 text-rose-300">
             <ShieldCheck className="h-3.5 w-3.5" />
@@ -53,20 +53,20 @@ export const QaStudioPage: React.FC<QaStudioPageProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[var(--bg-canvas)] p-0.5">
+        <div className="flex flex-wrap items-center gap-0.5 rounded-xl bg-[var(--bg-input)] p-1">
           <button
             type="button"
             onClick={() => onSelectTab("token_repair")}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition ${
               activeTab === "token_repair"
-                ? "bg-rose-500/16 text-rose-300 shadow-[0_0_0_1.5px_rgba(244,63,94,0.26)]"
-                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--bg-card)] font-semibold text-[var(--text-primary)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <Wrench className="h-3.5 w-3.5" />
+            <Wrench className={`h-3.5 w-3.5 ${activeTab === "token_repair" ? "text-rose-400" : ""}`} />
             <span>AI Tự Vá Lỗi Thẻ Biến [%...]</span>
             {brokenCount > 0 && (
-              <span className="tabular-nums rounded bg-rose-500/20 px-1.5 py-0.5 text-[11px] font-bold leading-none text-rose-300">
+              <span className="tabular-nums rounded-md bg-rose-500/18 px-1.5 py-0.5 text-[10.5px] font-bold leading-none text-rose-300">
                 {brokenCount.toLocaleString("vi-VN")}
               </span>
             )}
@@ -75,39 +75,39 @@ export const QaStudioPage: React.FC<QaStudioPageProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab("consistency")}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition ${
               activeTab === "consistency"
-                ? "bg-amber-500/16 text-amber-300 shadow-[0_0_0_1.5px_rgba(245,158,11,0.26)]"
-                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--bg-card)] font-semibold text-[var(--text-primary)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <Layers className="h-3.5 w-3.5" />
+            <Layers className={`h-3.5 w-3.5 ${activeTab === "consistency" ? "text-amber-400" : ""}`} />
             <span>Bất Nhất Thuật Ngữ</span>
           </button>
 
           <button
             type="button"
             onClick={() => onSelectTab("ui_overflow")}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition ${
               activeTab === "ui_overflow"
-                ? "bg-orange-500/16 text-orange-300 shadow-[0_0_0_1.5px_rgba(249,115,22,0.28)]"
-                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--bg-card)] font-semibold text-[var(--text-primary)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <AlignHorizontalSpaceAround className="h-3.5 w-3.5" />
+            <AlignHorizontalSpaceAround className={`h-3.5 w-3.5 ${activeTab === "ui_overflow" ? "text-orange-400" : ""}`} />
             <span>Tràn UI &amp; AI Rút gọn</span>
           </button>
 
           <button
             type="button"
             onClick={() => onSelectTab("deep_qa")}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition ${
               activeTab === "deep_qa"
-                ? "bg-sky-500/16 text-sky-300 shadow-[0_0_0_1.5px_rgba(14,165,233,0.28)]"
-                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--bg-card)] font-semibold text-[var(--text-primary)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <FileCheck2 className="h-3.5 w-3.5" />
+            <FileCheck2 className={`h-3.5 w-3.5 ${activeTab === "deep_qa" ? "text-emerald-400" : ""}`} />
             <span>QA Sâu</span>
           </button>
         </div>
@@ -164,10 +164,10 @@ export const MaintenanceStudioPage: React.FC<MaintenanceStudioPageProps> = ({
 }) => {
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-canvas)]">
-      {/* Compact Tonal Top Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface)] px-4 py-2">
+      {/* Unified Studio Top Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface)] px-4 py-2.5 shadow-[inset_0_-1px_0_0_var(--hairline)]">
         <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/14 text-sky-300">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/14 text-emerald-400">
             <GitMerge className="h-3.5 w-3.5" />
           </div>
           <div>
@@ -180,30 +180,30 @@ export const MaintenanceStudioPage: React.FC<MaintenanceStudioPageProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[var(--bg-canvas)] p-0.5">
+        <div className="flex flex-wrap items-center gap-0.5 rounded-xl bg-[var(--bg-input)] p-1">
           <button
             type="button"
             onClick={() => onSelectTab("patch")}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition ${
               activeTab === "patch"
-                ? "bg-sky-500/16 text-sky-300 shadow-[0_0_0_1.5px_rgba(14,165,233,0.28)]"
-                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--bg-card)] font-semibold text-[var(--text-primary)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <GitMerge className="h-3.5 w-3.5" />
+            <GitMerge className={`h-3.5 w-3.5 ${activeTab === "patch" ? "text-emerald-400" : ""}`} />
             <span>Cập nhật bản vá FM27 (3-Way Merge)</span>
           </button>
 
           <button
             type="button"
             onClick={() => onSelectTab("backups")}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition ${
               activeTab === "backups"
-                ? "bg-emerald-500/16 text-emerald-300 shadow-[0_0_0_1.5px_rgba(16,185,129,0.28)]"
-                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--bg-card)] font-semibold text-[var(--text-primary)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <History className="h-3.5 w-3.5" />
+            <History className={`h-3.5 w-3.5 ${activeTab === "backups" ? "text-emerald-400" : ""}`} />
             <span>Cỗ máy thời gian sao lưu (.bak)</span>
           </button>
         </div>

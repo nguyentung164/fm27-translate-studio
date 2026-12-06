@@ -141,49 +141,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: "Chuyển nhượng & HĐ",
       count: stats?.topic_counts?.transfer ?? 0,
       translatedCount: stats?.topic_translated_counts?.transfer ?? 0,
-      icon: <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-400" />,
+      icon: <ArrowLeftRight className="h-3.5 w-3.5" />,
     },
     {
       id: "media",
       label: "Họp báo & Tin tức",
       count: stats?.topic_counts?.media ?? 0,
       translatedCount: stats?.topic_translated_counts?.media ?? 0,
-      icon: <Mic className="h-3.5 w-3.5 text-sky-400" />,
+      icon: <Mic className="h-3.5 w-3.5" />,
     },
     {
       id: "match",
       label: "Trận đấu & Chiến thuật",
       count: stats?.topic_counts?.match ?? 0,
       translatedCount: stats?.topic_translated_counts?.match ?? 0,
-      icon: <Trophy className="h-3.5 w-3.5 text-amber-400" />,
+      icon: <Trophy className="h-3.5 w-3.5" />,
     },
     {
       id: "squad",
       label: "Cầu thủ & Đào tạo trẻ",
       count: stats?.topic_counts?.squad ?? 0,
       translatedCount: stats?.topic_translated_counts?.squad ?? 0,
-      icon: <Users className="h-3.5 w-3.5 text-violet-400" />,
+      icon: <Users className="h-3.5 w-3.5" />,
     },
     {
       id: "ui",
       label: "Giao diện & Menu",
       count: stats?.topic_counts?.ui ?? 0,
       translatedCount: stats?.topic_translated_counts?.ui ?? 0,
-      icon: <Monitor className="h-3.5 w-3.5 text-cyan-400" />,
+      icon: <Monitor className="h-3.5 w-3.5" />,
     },
     {
       id: "club",
       label: "CLB & Giải đấu",
       count: stats?.topic_counts?.club ?? 0,
       translatedCount: stats?.topic_translated_counts?.club ?? 0,
-      icon: <Shield className="h-3.5 w-3.5 text-orange-400" />,
+      icon: <Shield className="h-3.5 w-3.5" />,
     },
     {
       id: "other",
       label: "Khác",
       count: stats?.topic_counts?.other ?? 0,
       translatedCount: stats?.topic_translated_counts?.other ?? 0,
-      icon: <Tag className="h-3.5 w-3.5 text-slate-400" />,
+      icon: <Tag className="h-3.5 w-3.5" />,
     },
   ];
 
@@ -196,7 +196,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside
       style={{ width: `${width}px` }}
-      className="flex shrink-0 flex-col bg-[var(--bg-surface)]"
+      className="flex shrink-0 flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)]"
     >
       {/* Progress Hero Card (Compact) */}
       <div className="p-2.5 pb-2">
@@ -247,7 +247,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </div>
 
-          <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-slate-800/60">
+          <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-input)]">
             <div
               className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-500"
               style={{ width: `${Math.min(100, pct)}%` }}
@@ -310,7 +310,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span>Chủ đề Game</span>
             </span>
             {activeTopic !== "all" && (
-              <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
             )}
           </button>
 
@@ -336,13 +336,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }
                     className={`group relative flex w-full flex-col rounded-lg px-2 py-1 text-left text-xs transition-all ${
                       active
-                        ? "bg-sky-500/14 font-semibold text-[var(--text-primary)]"
+                        ? "bg-[var(--bg-active)] font-semibold text-[var(--text-primary)]"
                         : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     <div className="flex w-full items-center justify-between gap-1">
                       <span className="flex min-w-0 items-center gap-2">
-                        <span className="shrink-0 opacity-90">{item.icon}</span>
+                        <span
+                          className={`shrink-0 ${
+                            active ? "text-emerald-400" : "text-[var(--text-muted)]"
+                          }`}
+                        >
+                          {item.icon}
+                        </span>
                         <span className="truncate">{item.label}</span>
                       </span>
                       <span className="flex shrink-0 items-center gap-1">
@@ -352,17 +358,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               topicPct === 100
                                 ? "text-emerald-400"
                                 : topicPct >= 90
-                                ? "text-sky-300"
-                                : "text-amber-300"
+                                ? "text-[var(--text-secondary)]"
+                                : "text-amber-400"
                             }`}
                           >
                             {topicPct}%
                           </span>
                         )}
                         <span
-                          className={`tabular-nums rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                          className={`tabular-nums rounded-md px-1.5 py-0.5 text-[11px] font-medium ${
                             active
-                              ? "bg-sky-500/20 text-sky-300"
+                              ? "bg-emerald-500/18 text-emerald-300"
                               : "bg-slate-500/10 text-[var(--text-muted)]"
                           }`}
                         >
@@ -371,13 +377,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       </span>
                     </div>
                     {showTopicBar && (
-                      <div className="mt-1 h-[2px] w-full overflow-hidden rounded-full bg-slate-500/16">
+                      <div className="mt-1 h-[2px] w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
                         <div
                           className={`h-full rounded-full transition-all duration-300 ${
                             topicPct === 100
                               ? "bg-emerald-400"
                               : topicPct >= 90
-                              ? "bg-sky-400"
+                              ? "bg-emerald-500/65"
                               : "bg-amber-400"
                           }`}
                           style={{ width: `${Math.min(100, topicPct)}%` }}
@@ -453,7 +459,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Compact Hotkey Cheat Strip */}
-      <div className="m-2 mt-0.5 rounded-xl bg-[var(--bg-card)] p-2 text-[10px] text-[var(--text-muted)]">
+      <div className="m-2 mt-0.5 rounded-xl bg-[var(--bg-input)]/85 p-2 text-[10px] text-[var(--text-muted)]">
         <div className="grid grid-cols-2 gap-x-3 gap-y-1">
           <div className="flex items-center justify-between">
             <span>Tìm nhanh</span>
