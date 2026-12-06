@@ -45,8 +45,17 @@ impl Default for AppConfig {
 }
 
 pub fn config_file_path() -> PathBuf {
-    let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
-    base.join("FM27VietHoaStudio").join("config.json")
+    #[cfg(test)]
+    {
+        std::env::temp_dir()
+            .join("fm27_studio_test_appdata")
+            .join("config.json")
+    }
+    #[cfg(not(test))]
+    {
+        let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
+        base.join("FM27VietHoaStudio").join("config.json")
+    }
 }
 
 pub fn load_app_config() -> AppConfig {
@@ -429,14 +438,9 @@ impl WorkspaceState {
             .filter(|s| !s.is_empty() && Path::new(s).exists())
             .or_else(|| find_sibling_en_ref(ltc_path));
 
-        let en_doc = if let Some(ref ep) = resolved_en {
-            match load_ltf_or_zip(Path::new(ep)) {
-                Ok(doc) => Some(doc),
-                Err(_) => None,
-            }
-        } else {
-            None
-        };
+        let en_doc = resolved_en
+            .as_ref()
+            .and_then(|ep| load_ltf_or_zip(Path::new(ep)).ok());
 
         let bookmark_set: HashSet<u32> = self.config.bookmarks.iter().copied().collect();
 
@@ -687,21 +691,9 @@ impl WorkspaceState {
             }
             // Apply scope presence filter even when search box is empty so clicking scope tabs gives instant feedback
             match params.search_in.as_str() {
-                "en" => {
-                    if e.english.is_empty() {
-                        return false;
-                    }
-                }
-                "vi" => {
-                    if e.vietnamese.trim().is_empty() {
-                        return false;
-                    }
-                }
-                "comment" => {
-                    if e.comment.is_empty() {
-                        return false;
-                    }
-                }
+                "en" if e.english.is_empty() => return false,
+                "vi" if e.vietnamese.trim().is_empty() => return false,
+                "comment" if e.comment.is_empty() => return false,
                 _ => {}
             }
             if has_q {
@@ -809,11 +801,7 @@ impl WorkspaceState {
                 "ratio_desc" => {
                     let en_l = e.english.chars().count();
                     let vi_l = e.vietnamese.chars().count();
-                    if en_l == 0 {
-                        0
-                    } else {
-                        (vi_l * 100) / en_l
-                    }
+                    (vi_l * 100).checked_div(en_l).unwrap_or(0)
                 }
                 _ => e.index,
             };

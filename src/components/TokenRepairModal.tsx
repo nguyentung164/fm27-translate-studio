@@ -224,7 +224,7 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
     for (const p of proposals) {
       const currentText = editedMap[p.index] ?? p.after_vi;
       if (!currentText.trim()) continue;
-      if (Boolean(p.error)) {
+      if (p.error) {
         const edited = editedMap[p.index];
         if (edited === undefined || edited === p.before_vi) continue;
       }

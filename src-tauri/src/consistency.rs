@@ -251,7 +251,7 @@ pub fn collect_unify_updates(
         if require_translated && e.untranslated {
             continue;
         }
-        if !filter_variants.is_empty() && !filter_variants.iter().any(|&v| v == vi_trim) {
+        if !filter_variants.is_empty() && !filter_variants.contains(&vi_trim) {
             continue;
         }
         updates.push((e.index, target_clean.to_string()));

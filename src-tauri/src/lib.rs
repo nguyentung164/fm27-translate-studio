@@ -7,6 +7,8 @@ mod ltf;
 mod patch_merger;
 mod qa;
 mod recovery;
+#[cfg(test)]
+mod release_qa_tests;
 mod store;
 mod translate;
 
@@ -615,14 +617,13 @@ async fn run_batch_translate(
     }
 
     let eff_chunk = chunk_size.clamp(1, 15);
-    let chunks: VecDeque<Vec<(usize, u32, String, String)>> =
-        targets.chunks(eff_chunk).map(|c| c.to_vec()).collect();
+    type BatchChunk = Vec<(usize, u32, String, String)>;
+    let chunks: VecDeque<BatchChunk> = targets.chunks(eff_chunk).map(|c| c.to_vec()).collect();
     let eff_workers = concurrency.unwrap_or(1).clamp(1, 6).min(chunks.len().max(1));
     let worker_profile_ids = pick_worker_profile_ids(&ai, eff_workers);
 
     let meta_lookup = Arc::new(meta_lookup);
-    let queue: Arc<Mutex<VecDeque<Vec<(usize, u32, String, String)>>>> =
-        Arc::new(Mutex::new(chunks));
+    let queue: Arc<Mutex<VecDeque<BatchChunk>>> = Arc::new(Mutex::new(chunks));
     let collected_updates: Arc<Mutex<Vec<(usize, String)>>> =
         Arc::new(Mutex::new(Vec::with_capacity(total)));
     let done_counter = Arc::new(AtomicUsize::new(0));

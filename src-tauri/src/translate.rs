@@ -21,7 +21,7 @@ fn encode_powershell_utf16le_base64(script: &str) -> String {
     for u in script.encode_utf16() {
         bytes.extend_from_slice(&u.to_le_bytes());
     }
-    let mut out = String::with_capacity(((bytes.len() + 2) / 3) * 4);
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let b0 = chunk[0] as u32;
         let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
@@ -332,7 +332,7 @@ pub fn get_profiles_status(settings: &AiSettings) -> Vec<ProfileStatusDto> {
             ProfileStatusDto {
                 id: p.id.clone(),
                 logged_in: check_profile_logged_in(p),
-                cooldown_secs: (cd_ms as u64 + 999) / 1000,
+                cooldown_secs: (cd_ms as u64).div_ceil(1000),
                 used_count: st.map(|s| s.used_count).unwrap_or(0),
                 last_error: st.map(|s| s.last_error.clone()).unwrap_or_default(),
             }
@@ -1307,7 +1307,7 @@ pub fn match_glossary_hints(
     }
 
     // Longest English phrases first (stable sort preserves original order on ties)
-    matched.sort_by(|a, b| b.0.cmp(&a.0));
+    matched.sort_by_key(|b| std::cmp::Reverse(b.0));
 
     let mut seen: HashSet<String> = HashSet::new();
     let mut out = Vec::with_capacity(max_terms.min(matched.len()));
@@ -1709,6 +1709,7 @@ fn clean_single_line_reply(raw: &str, english: &str) -> String {
 
 /// Surgically repairs broken FM27 `[%...]` tokens in a Vietnamese translation using enabled LLM profiles
 /// (with 429 cooldown + failover), or falls back to `translate_with_pool_glossary` if only Google Free is configured.
+#[allow(clippy::too_many_arguments)]
 pub async fn repair_broken_tokens_with_pool(
     english: &str,
     broken_vi: &str,
@@ -2680,5 +2681,70 @@ mod tests {
         assert!(!bad_outcome.qa_passed);
 
         clear_profile_cooldown("repair_429_acc");
+    }
+
+    #[tokio::test]
+    async fn shorten_ui_text_with_pool_handles_429_failover_and_preserves_tokens() {
+        let (url_429, h1) = spawn_mock_openai_server(
+            "429 Too Many Requests",
+            r#"{"error":{"message":"rate limit exceeded"}}"#.to_string(),
+        );
+        let ok_body = serde_json::json!({
+            "choices": [{
+                "message": {
+                    "content": "Đề nghị [%person#1-surname]"
+                }
+            }]
+        })
+        .to_string();
+        let (url_ok, h2) = spawn_mock_openai_server("200 OK", ok_body);
+
+        let settings = AiSettings {
+            profiles: vec![
+                AiProfile {
+                    id: "shorten_429_acc".into(),
+                    name: "Shorten 429".into(),
+                    provider: "openai".into(),
+                    api_key: "k1".into(),
+                    base_url: url_429,
+                    model: "m1".into(),
+                    profile_dir: String::new(),
+                    enabled: true,
+                },
+                AiProfile {
+                    id: "shorten_ok_acc".into(),
+                    name: "Shorten Backup".into(),
+                    provider: "openai".into(),
+                    api_key: "k2".into(),
+                    base_url: url_ok,
+                    model: "m2".into(),
+                    profile_dir: String::new(),
+                    enabled: true,
+                },
+            ],
+            active_profile_id: "shorten_429_acc".into(),
+            auto_rotate: true,
+            ..Default::default()
+        };
+
+        let out = shorten_ui_text_with_pool(
+            "Offer [%person#1-surname]",
+            "Gửi lời đề nghị chuyển nhượng chính thức tới [%person#1-surname]",
+            "button label",
+            "Nút bấm / Nhãn UI",
+            14,
+            &settings,
+            &[],
+        )
+        .await
+        .expect("shorten failover succeeds");
+
+        h1.join().unwrap();
+        h2.join().unwrap();
+
+        assert_eq!(out.profile_name, "Shorten Backup");
+        assert_eq!(out.repaired_vi, "Đề nghị [%person#1-surname]");
+        assert!(out.qa_passed);
+        clear_profile_cooldown("shorten_429_acc");
     }
 }

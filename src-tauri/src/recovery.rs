@@ -56,8 +56,17 @@ fn normalize_path_key(ltc_path: &str) -> String {
 }
 
 pub fn recovery_dir() -> PathBuf {
-    let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
-    base.join("FM27VietHoaStudio").join("recovery")
+    #[cfg(test)]
+    {
+        std::env::temp_dir()
+            .join("fm27_studio_test_appdata")
+            .join("recovery")
+    }
+    #[cfg(not(test))]
+    {
+        let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
+        base.join("FM27VietHoaStudio").join("recovery")
+    }
 }
 
 pub fn recovery_file_for(ltc_path: &str) -> PathBuf {

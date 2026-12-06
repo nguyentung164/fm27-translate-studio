@@ -283,8 +283,6 @@ pub fn topic_code_from_str(s: &str) -> Option<u8> {
         Some(TOPIC_CLUB)
     } else if t.eq_ignore_ascii_case("other") {
         Some(TOPIC_OTHER)
-    } else if t.is_empty() || t.eq_ignore_ascii_case("all") {
-        None
     } else {
         None
     }
