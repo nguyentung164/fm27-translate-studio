@@ -119,7 +119,9 @@ export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
     }
     if (!wasOpenRef.current) {
       wasOpenRef.current = true;
+      setAnalysis(null);
       setError(null);
+      setConflictDecisions({});
       setAnalyzing(false);
       setApplying(false);
     }
@@ -153,18 +155,26 @@ export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
   if (!open) return null;
 
   const handlePickEn = async () => {
-    const picked = await api.pickEnRefFile();
-    if (picked) {
-      setNewEnPath(picked);
-      setError(null);
+    try {
+      const picked = await api.pickEnRefFile();
+      if (picked) {
+        setNewEnPath(picked);
+        setError(null);
+      }
+    } catch (err) {
+      setError(String(err));
     }
   };
 
   const handlePickCommunity = async () => {
-    const picked = await api.pickCommunityLtcOrLtf();
-    if (picked) {
-      setCommunityPath(picked);
-      setError(null);
+    try {
+      const picked = await api.pickCommunityLtcOrLtf();
+      if (picked) {
+        setCommunityPath(picked);
+        setError(null);
+      }
+    } catch (err) {
+      setError(String(err));
     }
   };
 
@@ -215,7 +225,7 @@ export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
     try {
       const conflictChoices: [number, string][] = analysis.conflicts
         .filter((c) => conflictDecisions[c.index] === "community")
-        .map((c) => [c.index, c.community_vi]);
+        .map((c) => [c.key_id, c.community_vi]);
 
       const res = await api.applyFmPatch({
         newEnPath: analysis.new_en_path,
@@ -458,7 +468,10 @@ export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
                   <button
                     type="button"
-                    onClick={() => setAnalysis(null)}
+                    onClick={() => {
+                      setAnalysis(null);
+                      setError(null);
+                    }}
                     disabled={applying}
                     className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1 font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   >
@@ -774,6 +787,15 @@ export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
                           </button>
                         </div>
                       </div>
+
+                      {analysis.conflict_count > analysis.conflicts.length && (
+                        <div className="flex items-start gap-2 rounded-xl bg-amber-500/14 px-3.5 py-2.5 text-[11.5px] text-amber-300">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            Đang hiển thị {analysis.conflicts.length}/{analysis.conflict_count} xung đột đầu tiên; các xung đột còn lại mặc định giữ bản của bạn
+                          </span>
+                        </div>
+                      )}
 
                       {analysis.conflicts.map((c) => {
                         const choice: ConflictChoice =

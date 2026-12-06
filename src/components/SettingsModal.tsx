@@ -167,12 +167,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [showKey, setShowKey] = useState(false);
   const [promptExpanded, setPromptExpanded] = useState(false);
   const [bulkExpanded, setBulkExpanded] = useState(false);
-  const [bulkCliCount, setBulkCliCount] = useState<number>(3);
+  const [bulkCliCountText, setBulkCliCountText] = useState<string>("3");
   const [bulkCliPrefix, setBulkCliPrefix] = useState<string>("Gemini Acc");
   const [bulkCreatingCli, setBulkCreatingCli] = useState(false);
   const [bulkKeysText, setBulkKeysText] = useState<string>("");
   const [bulkImportingKeys, setBulkImportingKeys] = useState(false);
   const wasOpenRef = useRef(false);
+  const aiRef = useRef<AiSettings>(ai);
+  const autoBackupRef = useRef<boolean>(autoBackup);
+  autoBackupRef.current = autoBackup;
+  const saveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const testReqIdRef = useRef<number>(0);
+  const selectedIdRef = useRef<string>(selectedId);
+  selectedIdRef.current = selectedId;
+
+  const commitAiUpdate = (mutator: (prev: AiSettings) => AiSettings): AiSettings => {
+    const next = mutator(aiRef.current);
+    aiRef.current = next;
+    setAi(next);
+    return next;
+  };
+
+  const enqueueSilentSave = (): Promise<void> => {
+    const task = saveChainRef.current.then(
+      () => onSaveSettings(autoBackupRef.current, aiRef.current, true),
+      () => onSaveSettings(autoBackupRef.current, aiRef.current, true)
+    );
+    saveChainRef.current = task.catch(() => {});
+    return task;
+  };
+
+  const selectProfile = (id: string) => {
+    selectedIdRef.current = id;
+    setSelectedId(id);
+    setTestResult(null);
+    setShowKey(false);
+    testReqIdRef.current += 1;
+    setTesting(false);
+  };
 
   const refreshSystemStatus = async () => {
     setRefreshing(true);
@@ -193,6 +225,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false;
+      testReqIdRef.current += 1;
+      setTesting(false);
       return;
     }
     if (!wasOpenRef.current) {
@@ -200,11 +234,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setTab(initialTab);
       if (config) {
         setAutoBackup(config.auto_backup);
+        autoBackupRef.current = config.auto_backup;
+        aiRef.current = config.ai;
         setAi(config.ai);
-        setSelectedId(
-          config.ai.active_profile_id || config.ai.profiles[0]?.id || ""
-        );
+        const initialSelected =
+          config.ai.active_profile_id || config.ai.profiles[0]?.id || "";
+        selectedIdRef.current = initialSelected;
+        setSelectedId(initialSelected);
       }
+      testReqIdRef.current += 1;
+      setTesting(false);
       setTestResult(null);
       setShowKey(false);
       refreshSystemStatus();
@@ -227,9 +266,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const selectedProfile =
     ai.profiles.find((p) => p.id === selectedId) ?? ai.profiles[0] ?? null;
+  selectedIdRef.current = selectedProfile?.id ?? selectedId;
 
   const updateProfile = (id: string, patch: Partial<AiProfile>) => {
-    setAi((prev) => ({
+    commitAiUpdate((prev) => ({
       ...prev,
       profiles: prev.profiles.map((p) => (p.id === id ? { ...p, ...patch } : p)),
     }));
@@ -237,19 +277,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleAddProfile = async (provider: AiProviderId) => {
     const id = makeProfileId(provider);
-    const sameCount = ai.profiles.filter((p) => p.provider === provider).length + 1;
-    const defaultName =
-      provider === "sub_gemini"
-        ? `Gemini Acc ${sameCount}`
-        : provider === "gemini"
-        ? `Gemini API #${sameCount}`
-        : provider === "sub_codex"
-        ? `ChatGPT Sub #${sameCount}`
-        : provider === "sub_claude"
-        ? `Claude Sub #${sameCount}`
-        : provider === "openai"
-        ? `Custom API #${sameCount}`
-        : `Google Free #${sameCount}`;
 
     let profileDir = "";
     if (PROVIDER_META[provider].isCli) {
@@ -260,38 +287,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
     }
 
-    const newProfile: AiProfile = {
-      id,
-      name: defaultName,
-      provider,
-      api_key: "",
-      base_url: provider === "openai" ? "https://api.openai.com/v1" : "",
-      model: PROVIDER_META[provider].defaultModel,
-      profile_dir: profileDir,
-      enabled: true,
-    };
+    let createdName = "";
+    commitAiUpdate((prev) => {
+      const sameCount = prev.profiles.filter((p) => p.provider === provider).length + 1;
+      createdName =
+        provider === "sub_gemini"
+          ? `Gemini Acc ${sameCount}`
+          : provider === "gemini"
+          ? `Gemini API #${sameCount}`
+          : provider === "sub_codex"
+          ? `ChatGPT Sub #${sameCount}`
+          : provider === "sub_claude"
+          ? `Claude Sub #${sameCount}`
+          : provider === "openai"
+          ? `Custom API #${sameCount}`
+          : `Google Free #${sameCount}`;
 
-    const nextAi: AiSettings = {
-      ...ai,
-      profiles: [...ai.profiles, newProfile],
-      active_profile_id: ai.active_profile_id || id,
-    };
-    setAi(nextAi);
-    setSelectedId(id);
-    setTestResult(null);
-    await onSaveSettings(autoBackup, nextAi, true);
+      const newProfile: AiProfile = {
+        id,
+        name: createdName,
+        provider,
+        api_key: "",
+        base_url: provider === "openai" ? "https://api.openai.com/v1" : "",
+        model: PROVIDER_META[provider].defaultModel,
+        profile_dir: profileDir,
+        enabled: true,
+      };
+
+      return {
+        ...prev,
+        profiles: [...prev.profiles, newProfile],
+        active_profile_id: prev.active_profile_id || id,
+      };
+    });
+
+    selectProfile(id);
+    await enqueueSilentSave();
     await refreshSystemStatus();
-    onNotify(`Đã thêm hồ sơ "${defaultName}"`, "success");
+    onNotify(`Đã thêm hồ sơ "${createdName}"`, "success");
   };
 
   const handleBulkCreateGeminiCli = async () => {
     if (bulkCreatingCli) return;
-    const count = Math.max(2, Math.min(10, Math.round(bulkCliCount || 3)));
+    const count = Math.max(2, Math.min(10, parseInt(bulkCliCountText, 10) || 3));
+    setBulkCliCountText(String(count));
     const prefix = bulkCliPrefix.trim() || "Gemini Acc";
     setBulkCreatingCli(true);
     try {
-      const existingCount = ai.profiles.filter((p) => p.provider === "sub_gemini").length;
-      const created: AiProfile[] = [];
+      const provisioned: { id: string; profileDir: string }[] = [];
       for (let i = 1; i <= count; i++) {
         const id = makeProfileId("sub_gemini");
         let profileDir = "";
@@ -300,27 +343,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         } catch (err) {
           onNotify(`Lỗi tạo thư mục cho hồ sơ #${i}: ${String(err)}`, "error");
         }
-        created.push({
-          id,
-          name: `${prefix} ${existingCount + i}`,
+        provisioned.push({ id, profileDir });
+      }
+
+      let created: AiProfile[] = [];
+      commitAiUpdate((prev) => {
+        const existingCount = prev.profiles.filter((p) => p.provider === "sub_gemini").length;
+        created = provisioned.map((item, idx) => ({
+          id: item.id,
+          name: `${prefix} ${existingCount + idx + 1}`,
           provider: "sub_gemini",
           api_key: "",
           base_url: "",
           model: PROVIDER_META.sub_gemini.defaultModel,
-          profile_dir: profileDir,
+          profile_dir: item.profileDir,
           enabled: true,
-        });
-      }
+        }));
+        return {
+          ...prev,
+          profiles: [...prev.profiles, ...created],
+          active_profile_id: prev.active_profile_id || created[0]?.id || "",
+        };
+      });
 
-      const nextAi: AiSettings = {
-        ...ai,
-        profiles: [...ai.profiles, ...created],
-        active_profile_id: ai.active_profile_id || created[0]?.id || "",
-      };
-      setAi(nextAi);
-      if (created[0]) setSelectedId(created[0].id);
-      setTestResult(null);
-      await onSaveSettings(autoBackup, nextAi, true);
+      if (created[0]) selectProfile(created[0].id);
+      await enqueueSilentSave();
       await refreshSystemStatus();
       onNotify(
         `Đã tạo nhanh ${created.length} hồ sơ Gemini CLI tách biệt!`,
@@ -344,9 +391,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
     setBulkImportingKeys(true);
     try {
-      const existingCount = ai.profiles.filter((p) => p.provider === "gemini").length;
-      const created: AiProfile[] = [];
-      let seq = 0;
+      const parsed: { customName: string; keyVal: string }[] = [];
       for (const line of rawLines) {
         let customName = "";
         let keyVal = line;
@@ -356,35 +401,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           keyVal = line.slice(pipeIdx + 1).trim();
         }
         if (!keyVal) continue;
-        seq += 1;
-        const id = makeProfileId("gemini");
-        created.push({
-          id,
-          name: customName || `Gemini API #${existingCount + seq}`,
-          provider: "gemini",
-          api_key: keyVal,
-          base_url: "",
-          model: PROVIDER_META.gemini.defaultModel,
-          profile_dir: "",
-          enabled: true,
-        });
+        parsed.push({ customName, keyVal });
       }
 
-      if (created.length === 0) {
+      if (parsed.length === 0) {
         onNotify("Không tìm thấy API Key hợp lệ nào trong nội dung đã dán.", "error");
         return;
       }
 
-      const nextAi: AiSettings = {
-        ...ai,
-        profiles: [...ai.profiles, ...created],
-        active_profile_id: ai.active_profile_id || created[0]?.id || "",
-      };
-      setAi(nextAi);
-      setSelectedId(created[0].id);
+      let created: AiProfile[] = [];
+      commitAiUpdate((prev) => {
+        const existingCount = prev.profiles.filter((p) => p.provider === "gemini").length;
+        created = parsed.map((item, idx) => ({
+          id: makeProfileId("gemini"),
+          name: item.customName || `Gemini API #${existingCount + idx + 1}`,
+          provider: "gemini",
+          api_key: item.keyVal,
+          base_url: "",
+          model: PROVIDER_META.gemini.defaultModel,
+          profile_dir: "",
+          enabled: true,
+        }));
+        return {
+          ...prev,
+          profiles: [...prev.profiles, ...created],
+          active_profile_id: prev.active_profile_id || created[0]?.id || "",
+        };
+      });
+
+      selectProfile(created[0].id);
       setBulkKeysText("");
-      setTestResult(null);
-      await onSaveSettings(autoBackup, nextAi, true);
+      await enqueueSilentSave();
       await refreshSystemStatus();
       onNotify(
         `Đã nhập ${created.length} Gemini API Key vào pool xoay vòng!`,
@@ -396,19 +443,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleDeleteProfile = (id: string) => {
-    if (ai.profiles.length <= 1) return;
-    const remaining = ai.profiles.filter((p) => p.id !== id);
-    const nextActive =
-      ai.active_profile_id === id ? remaining[0]?.id ?? "" : ai.active_profile_id;
-    setAi((prev) => ({
-      ...prev,
-      profiles: remaining,
-      active_profile_id: nextActive,
-    }));
-    if (selectedId === id) {
-      setSelectedId(remaining[0]?.id ?? "");
-    }
-    setTestResult(null);
+    if (aiRef.current.profiles.length <= 1) return;
+    let nextSelected = selectedIdRef.current;
+    commitAiUpdate((prev) => {
+      if (prev.profiles.length <= 1) return prev;
+      const remaining = prev.profiles.filter((p) => p.id !== id);
+      const nextActive =
+        prev.active_profile_id === id ? remaining[0]?.id ?? "" : prev.active_profile_id;
+      if (selectedIdRef.current === id) {
+        nextSelected = remaining[0]?.id ?? "";
+      }
+      return {
+        ...prev,
+        profiles: remaining,
+        active_profile_id: nextActive,
+      };
+    });
+    selectProfile(nextSelected);
   };
 
   const handleProvisionDir = async (profile: AiProfile) => {
@@ -431,7 +482,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleLaunchLogin = async (profile: AiProfile) => {
     try {
-      await onSaveSettings(autoBackup, ai, true);
+      await enqueueSilentSave();
       const msg = await api.launchAiProfileLogin(profile);
       onNotify(msg, "info");
     } catch (err) {
@@ -456,23 +507,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleTest = async () => {
     if (!selectedProfile) return;
+    const reqId = ++testReqIdRef.current;
+    const testedId = selectedProfile.id;
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await api.testProfileTranslate(selectedProfile, ai.custom_prompt);
-      setTestResult({ ok: true, text: res });
+      const res = await api.testProfileTranslate(
+        selectedProfile,
+        aiRef.current.custom_prompt
+      );
+      if (testReqIdRef.current === reqId && selectedIdRef.current === testedId) {
+        setTestResult({ ok: true, text: res });
+      }
       await refreshSystemStatus();
     } catch (err) {
-      setTestResult({ ok: false, text: String(err) });
+      if (testReqIdRef.current === reqId && selectedIdRef.current === testedId) {
+        setTestResult({ ok: false, text: String(err) });
+      }
     } finally {
-      setTesting(false);
+      if (testReqIdRef.current === reqId) {
+        setTesting(false);
+      }
     }
   };
 
   const handleSave = async () => {
-    await onSaveSettings(autoBackup, ai, false);
+    const normalized = commitAiUpdate((prev) => ({
+      ...prev,
+      profiles: prev.profiles.map((p) =>
+        p.name.trim() ? p : { ...p, name: PROVIDER_META[p.provider].short }
+      ),
+    }));
+    await saveChainRef.current;
+    await onSaveSettings(autoBackupRef.current, normalized, false);
     onClose();
   };
+
+  const clampedBulkCliCount = Math.max(
+    2,
+    Math.min(10, parseInt(bulkCliCountText, 10) || 3)
+  );
 
   const enabledCount = ai.profiles.filter((p) => p.enabled).length;
   const selectedMeta = selectedProfile ? PROVIDER_META[selectedProfile.provider] : null;
@@ -684,9 +758,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             key={n}
                             type="button"
                             disabled={bulkCreatingCli}
-                            onClick={() => setBulkCliCount(n)}
+                            onClick={() => setBulkCliCountText(String(n))}
                             className={`tabular-nums rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
-                              bulkCliCount === n
+                              bulkCliCountText.trim() === String(n)
                                 ? "bg-sky-500/24 text-sky-200 shadow-[0_0_0_2px_rgba(56,189,248,0.28)]"
                                 : "bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                             }`}
@@ -698,13 +772,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           type="number"
                           min={2}
                           max={10}
-                          value={bulkCliCount}
+                          value={bulkCliCountText}
                           disabled={bulkCreatingCli}
-                          onChange={(e) => {
-                            const v = Number(e.target.value);
-                            if (Number.isFinite(v)) {
-                              setBulkCliCount(Math.max(2, Math.min(10, v)));
-                            }
+                          onChange={(e) => setBulkCliCountText(e.target.value)}
+                          onBlur={() => {
+                            const clamped = Math.max(
+                              2,
+                              Math.min(10, parseInt(bulkCliCountText, 10) || 3)
+                            );
+                            setBulkCliCountText(String(clamped));
                           }}
                           className="tabular-nums h-7 w-14 rounded-lg bg-[var(--bg-input)] px-2 text-center text-[11px] font-semibold text-[var(--text-primary)] focus:outline-none"
                         />
@@ -738,7 +814,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <span>
                           {bulkCreatingCli
                             ? "Đang khởi tạo..."
-                            : `Tạo ${Math.max(2, Math.min(10, bulkCliCount))} hồ sơ ngay`}
+                            : `Tạo ${clampedBulkCliCount} hồ sơ ngay`}
                         </span>
                       </button>
                     </div>
@@ -803,14 +879,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       const isSelected = selectedProfile?.id === p.id;
                       const isActive = ai.active_profile_id === p.id;
                       const cooling = (st?.cooldown_secs ?? 0) > 0;
-                      const ready = st ? st.logged_in : p.provider === "google";
+                      const ready = meta.isApi
+                        ? p.api_key.trim().length > 0
+                        : st
+                        ? st.logged_in
+                        : p.provider === "google";
 
                       return (
                         <div
                           key={p.id}
                           onClick={() => {
-                            setSelectedId(p.id);
-                            setTestResult(null);
+                            if (p.id !== selectedProfile?.id) {
+                              selectProfile(p.id);
+                            }
                           }}
                           className={`group relative cursor-pointer rounded-xl p-2.5 transition ${
                             isSelected
@@ -831,7 +912,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   }`}
                                 />
                                 <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                                  {p.name}
+                                  {p.name.trim() || meta.short}
                                 </span>
                               </div>
                               <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -911,7 +992,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           {ai.active_profile_id !== selectedProfile.id ? (
                             <button
                               onClick={() =>
-                                setAi((prev) => ({
+                                commitAiUpdate((prev) => ({
                                   ...prev,
                                   active_profile_id: selectedProfile.id,
                                 }))
@@ -1210,7 +1291,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                       {testResult && (
                         <div
-                          className={`rounded-xl px-3 py-2 text-xs ${
+                          className={`studio-scroll max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-xs ${
                             testResult.ok
                               ? "bg-emerald-500/14 text-emerald-200"
                               : "bg-rose-500/14 text-rose-200"
@@ -1221,7 +1302,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
                               <div>
                                 <div className="font-semibold text-emerald-300">
-                                  Hồ sơ "{selectedProfile.name}" hoạt động tốt!
+                                  Hồ sơ "{selectedProfile.name.trim() || selectedMeta.short}" hoạt động tốt!
                                 </div>
                                 <div className="mt-0.5">{testResult.text}</div>
                               </div>
@@ -1252,7 +1333,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <button
                     onClick={() =>
-                      setAi((prev) => ({ ...prev, auto_rotate: !prev.auto_rotate }))
+                      commitAiUpdate((prev) => ({ ...prev, auto_rotate: !prev.auto_rotate }))
                     }
                     className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
                       ai.auto_rotate ? "bg-emerald-500" : "bg-slate-600"
@@ -1280,7 +1361,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <button
                     onClick={() =>
-                      setAi((prev) => ({ ...prev, round_robin: !prev.round_robin }))
+                      commitAiUpdate((prev) => ({ ...prev, round_robin: !prev.round_robin }))
                     }
                     className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
                       ai.round_robin ? "bg-sky-500" : "bg-slate-600"
@@ -1314,7 +1395,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     rows={3}
                     value={ai.custom_prompt}
                     onChange={(e) =>
-                      setAi((prev) => ({ ...prev, custom_prompt: e.target.value }))
+                      commitAiUpdate((prev) => ({ ...prev, custom_prompt: e.target.value }))
                     }
                     className="mt-2.5 w-full rounded-xl bg-[var(--bg-input)] p-2.5 text-xs text-[var(--text-primary)] focus:outline-none"
                   />
@@ -1436,8 +1517,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="text-[11px] text-[var(--text-muted)]">
             Hồ sơ đang chọn mặc định:{" "}
             <span className="font-semibold text-emerald-300">
-              {ai.profiles.find((p) => p.id === ai.active_profile_id)?.name ??
-                "Chưa chọn"}
+              {(() => {
+                const active = ai.profiles.find((p) => p.id === ai.active_profile_id);
+                return active
+                  ? active.name.trim() || PROVIDER_META[active.provider].short
+                  : "Chưa chọn";
+              })()}
             </span>
           </div>
           <div className="flex items-center gap-2">

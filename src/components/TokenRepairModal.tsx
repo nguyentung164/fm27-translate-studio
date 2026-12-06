@@ -50,6 +50,7 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
   const [limit, setLimit] = useState<number>(25);
   const [scanning, setScanning] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [scanStopped, setScanStopped] = useState(false);
   const [applying, setApplying] = useState(false);
   const [progress, setProgress] = useState<TokenRepairProgressEvent | null>(null);
   const [proposals, setProposals] = useState<TokenRepairProposalDto[]>([]);
@@ -68,6 +69,7 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
       wasOpenRef.current = true;
       setScanning(false);
       setStopping(false);
+      setScanStopped(false);
       setApplying(false);
       setProgress(null);
       setProposals([]);
@@ -144,6 +146,7 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
     if (scanning || applying) return;
     setScanning(true);
     setStopping(false);
+    setScanStopped(false);
     setProgress(null);
     setProposals([]);
     setEditedMap({});
@@ -183,6 +186,7 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
 
   const handleStop = async () => {
     setStopping(true);
+    setScanStopped(true);
     try {
       await api.cancelTokenRepair();
       onNotify("Đang dừng quét vá lỗi — các đề xuất đã xong vẫn sẽ hiển thị...", "info");
@@ -216,9 +220,13 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
   const selectAllValid = () => {
     const next = new Set<number>();
     for (const p of proposals) {
-      if ((editedMap[p.index] ?? p.after_vi).trim()) {
-        next.add(p.index);
+      const currentText = editedMap[p.index] ?? p.after_vi;
+      if (!currentText.trim()) continue;
+      if (Boolean(p.error)) {
+        const edited = editedMap[p.index];
+        if (edited === undefined || edited === p.before_vi) continue;
       }
+      next.add(p.index);
     }
     setSelectedSet(next);
   };
@@ -371,12 +379,19 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
           </div>
 
           {/* Live Progress Panel */}
-          {(scanning || progress) && (
+          {(scanning || progress) && (() => {
+            const wasCancelled =
+              !scanning &&
+              scanStopped &&
+              (progress ? progress.done < progress.total : true);
+            return (
             <div className="space-y-2 rounded-2xl bg-[var(--bg-card)] px-4 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
                   {scanning ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-400" />
+                  ) : wasCancelled ? (
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
                   ) : (
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
                   )}
@@ -387,6 +402,8 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
                         : `Đang phân tích${
                             progress?.profile_name ? ` (${progress.profile_name})` : ""
                           }${progress?.key_id != null ? ` · #${progress.key_id}` : "..."}`
+                      : wasCancelled
+                      ? "Đã dừng quét theo yêu cầu"
                       : "Hoàn tất quét đề xuất vá lỗi"}
                   </span>
                 </div>
@@ -413,7 +430,8 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
                 />
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* Review Filter & Selection Bar */}
           {proposals.length > 0 && (
@@ -454,19 +472,22 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                 <button
                   onClick={selectPassedOnly}
-                  className="rounded-lg bg-emerald-500/14 px-2 py-1 font-medium text-emerald-300 transition hover:bg-emerald-500/22"
+                  disabled={applying}
+                  className="rounded-lg bg-emerald-500/14 px-2 py-1 font-medium text-emerald-300 transition hover:bg-emerald-500/22 disabled:opacity-40"
                 >
                   Chọn đạt QA
                 </button>
                 <button
                   onClick={selectAllValid}
-                  className="rounded-lg bg-[var(--bg-elevated)] px-2 py-1 font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)]"
+                  disabled={applying}
+                  className="rounded-lg bg-[var(--bg-elevated)] px-2 py-1 font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] disabled:opacity-40"
                 >
                   Chọn tất cả
                 </button>
                 <button
                   onClick={clearSelection}
-                  className="rounded-lg bg-[var(--bg-elevated)] px-2 py-1 font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)]"
+                  disabled={applying}
+                  className="rounded-lg bg-[var(--bg-elevated)] px-2 py-1 font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] disabled:opacity-40"
                 >
                   Bỏ chọn
                 </button>
@@ -546,7 +567,7 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
                         <button
                           type="button"
                           onClick={() => toggleSelect(p.index)}
-                          disabled={!editedValue.trim()}
+                          disabled={!editedValue.trim() || applying}
                           aria-label={`Chọn bản vá #${p.key_id}`}
                           className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition disabled:opacity-30 ${
                             isSelected
@@ -563,8 +584,9 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
                             onJumpToIndex(p.index);
                             onClose();
                           }}
+                          disabled={applying}
                           title="Mở dòng này trong trình biên tập"
-                          className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-secondary)] transition hover:bg-sky-500/18 hover:text-sky-300"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-secondary)] transition hover:bg-sky-500/18 hover:text-sky-300 disabled:opacity-40"
                         >
                           <span>#{p.key_id}</span>
                           <ArrowUpRight className="h-3 w-3" />
@@ -599,8 +621,9 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
                           <button
                             type="button"
                             onClick={() => handleEditAfter(p.index, p.after_vi)}
+                            disabled={applying}
                             title="Khôi phục đề xuất ban đầu của AI"
-                            className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-elevated)] px-2 py-0.5 text-[10.5px] text-[var(--text-muted)] transition hover:text-[var(--text-primary)]"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-elevated)] px-2 py-0.5 text-[10.5px] text-[var(--text-muted)] transition hover:text-[var(--text-primary)] disabled:opacity-40"
                           >
                             <RotateCcw className="h-3 w-3" />
                             <span>Hoàn đề xuất</span>
@@ -633,8 +656,9 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
                                 key={`m-${i}`}
                                 type="button"
                                 onClick={() => handleInsertMissingToken(p.index, tok)}
+                                disabled={applying}
                                 title="Nhấp để chèn thẻ bị thiếu vào ô bản vá"
-                                className="rounded-md bg-rose-500/16 px-1.5 py-0.5 font-mono text-rose-300 transition hover:bg-rose-500/28"
+                                className="rounded-md bg-rose-500/16 px-1.5 py-0.5 font-mono text-rose-300 transition hover:bg-rose-500/28 disabled:opacity-40"
                               >
                                 + {tok}
                               </button>
@@ -658,7 +682,7 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
                     )}
 
                     {/* Before VI */}
-                    <div className="mb-2 rounded-xl bg-rose-500/10 px-3 py-2 text-xs leading-relaxed text-rose-200/90">
+                    <div className="mb-2 rounded-xl bg-rose-500/12 px-3 py-2 text-xs leading-relaxed text-[var(--text-primary)]">
                       <span className="mr-2 inline-block rounded bg-rose-500/20 px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-rose-300">
                         Trước
                       </span>
@@ -681,12 +705,13 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
                       <textarea
                         rows={2}
                         value={editedValue}
+                        disabled={applying}
                         onChange={(e) => handleEditAfter(p.index, e.target.value)}
                         placeholder="Nhập bản dịch đã sửa chuẩn thẻ biến..."
-                        className="studio-scroll w-full resize-y rounded-xl bg-[var(--bg-input)] px-3 py-2 text-xs leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(16,185,129,0.35)] focus:outline-none"
+                        className="studio-scroll w-full resize-y rounded-xl bg-[var(--bg-input)] px-3 py-2 text-xs leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(16,185,129,0.35)] focus:outline-none disabled:opacity-50"
                       />
                       {editedValue.trim().length > 0 && (
-                        <div className="rounded-xl bg-emerald-500/10 px-3 py-1.5 text-[11.5px] leading-relaxed text-emerald-200/95">
+                        <div className="rounded-xl bg-emerald-500/12 px-3 py-1.5 text-[11.5px] leading-relaxed text-[var(--text-primary)]">
                           <span className="mr-2 inline-block rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-emerald-300">
                             Xem trước
                           </span>

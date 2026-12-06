@@ -931,10 +931,22 @@ async fn run_codex_cli(prompt: &str, profile: &AiProfile) -> Result<String, Stri
         let _ = stdin.shutdown().await;
     }
 
-    let output = tokio::time::timeout(std::time::Duration::from_secs(60), child.wait_with_output())
-        .await
-        .map_err(|_| "Codex CLI phản hồi quá thời gian (60s).".to_string())?
-        .map_err(|e| format!("Lỗi khi chờ Codex CLI: {e}"))?;
+    let output = match tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        child.wait_with_output(),
+    )
+    .await
+    {
+        Ok(Ok(output)) => output,
+        Ok(Err(e)) => {
+            let _ = std::fs::remove_file(&tmp_out);
+            return Err(format!("Lỗi khi chờ Codex CLI: {e}"));
+        }
+        Err(_) => {
+            let _ = std::fs::remove_file(&tmp_out);
+            return Err("Codex CLI phản hồi quá thời gian (60s).".to_string());
+        }
+    };
 
     let file_reply = std::fs::read_to_string(&tmp_out).ok();
     let _ = std::fs::remove_file(&tmp_out);
@@ -1091,6 +1103,7 @@ fn build_hidden_cli_command(bin: &PathBuf, args: &[String]) -> Command {
                 let mut c = Command::new(node_bin);
                 c.arg(script_path);
                 c.args(args);
+                c.kill_on_drop(true);
                 c.creation_flags(CREATE_NO_WINDOW);
                 return c;
             }
@@ -1103,11 +1116,13 @@ fn build_hidden_cli_command(bin: &PathBuf, args: &[String]) -> Command {
             let mut c = Command::new("cmd.exe");
             c.arg("/D").arg("/S").arg("/C");
             c.raw_arg(format!("\"{inner}\""));
+            c.kill_on_drop(true);
             c.creation_flags(CREATE_NO_WINDOW);
             return c;
         }
         let mut c = Command::new(bin);
         c.args(args);
+        c.kill_on_drop(true);
         c.creation_flags(CREATE_NO_WINDOW);
         c
     }
@@ -1115,6 +1130,7 @@ fn build_hidden_cli_command(bin: &PathBuf, args: &[String]) -> Command {
     {
         let mut c = Command::new(bin);
         c.args(args);
+        c.kill_on_drop(true);
         c
     }
 }

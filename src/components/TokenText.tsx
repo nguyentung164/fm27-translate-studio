@@ -4,19 +4,83 @@ interface TokenTextProps {
   text: string;
   compact?: boolean;
   highlight?: string;
+  highlightCaseSensitive?: boolean;
+  highlightRegex?: boolean;
   onTokenClick?: (token: string) => void;
 }
 
 const TOKEN_SPLIT_RE = /(\[%[^\]]+\]|\{[a-zA-Z0-9_#-]+\}|<[^>]+>|\n)/g;
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildHighlightRegex(
+  query: string,
+  caseSensitive: boolean,
+  useRegex: boolean
+): RegExp | null {
+  const raw = query.trim();
+  if (!raw) return null;
+  const flags = caseSensitive ? "g" : "gi";
+  try {
+    return new RegExp(useRegex ? raw : escapeRegExp(raw), flags);
+  } catch {
+    return null;
+  }
+}
+
+function renderHighlighted(part: string, regex: RegExp, keyPrefix: number): React.ReactNode {
+  regex.lastIndex = 0;
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let matchCount = 0;
+  let m: RegExpExecArray | null;
+
+  while ((m = regex.exec(part)) !== null && matchCount < 40) {
+    if (m[0].length === 0) {
+      regex.lastIndex += 1;
+      continue;
+    }
+    if (m.index > lastIndex) {
+      nodes.push(part.slice(lastIndex, m.index));
+    }
+    nodes.push(
+      <mark
+        key={`${keyPrefix}-${matchCount}`}
+        className="rounded bg-amber-400/28 px-0.5 text-amber-100"
+      >
+        {m[0]}
+      </mark>
+    );
+    lastIndex = m.index + m[0].length;
+    matchCount += 1;
+  }
+
+  if (nodes.length === 0) {
+    return part;
+  }
+  if (lastIndex < part.length) {
+    nodes.push(part.slice(lastIndex));
+  }
+  return nodes;
+}
+
 export const TokenText: React.FC<TokenTextProps> = React.memo(
-  ({ text, compact = false, highlight = "", onTokenClick }) => {
+  ({
+    text,
+    compact = false,
+    highlight = "",
+    highlightCaseSensitive = false,
+    highlightRegex = false,
+    onTokenClick,
+  }) => {
     if (!text) {
       return <span className="italic opacity-40">(Trống)</span>;
     }
 
     const parts = text.split(TOKEN_SPLIT_RE);
-    const hl = highlight.trim().toLowerCase();
+    const hlRegex = buildHighlightRegex(highlight, highlightCaseSensitive, highlightRegex);
 
     return (
       <>
@@ -111,20 +175,10 @@ export const TokenText: React.FC<TokenTextProps> = React.memo(
             );
           }
 
-          if (hl && hl.length >= 2) {
-            const lower = part.toLowerCase();
-            const pos = lower.indexOf(hl);
-            if (pos !== -1) {
-              return (
-                <React.Fragment key={i}>
-                  {part.slice(0, pos)}
-                  <mark className="rounded bg-amber-400/28 px-0.5 text-amber-100">
-                    {part.slice(pos, pos + hl.length)}
-                  </mark>
-                  {part.slice(pos + hl.length)}
-                </React.Fragment>
-              );
-            }
+          if (hlRegex) {
+            return (
+              <React.Fragment key={i}>{renderHighlighted(part, hlRegex, i)}</React.Fragment>
+            );
           }
 
           return <React.Fragment key={i}>{part}</React.Fragment>;

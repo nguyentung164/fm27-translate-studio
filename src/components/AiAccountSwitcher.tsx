@@ -51,6 +51,10 @@ export const AiAccountSwitcher: React.FC<AiAccountSwitcherProps> = ({
   };
 
   useEffect(() => {
+    loadStatuses();
+  }, [ai?.active_profile_id]);
+
+  useEffect(() => {
     if (!open) return;
     loadStatuses();
     const timer = setInterval(loadStatuses, 2500);
@@ -59,10 +63,18 @@ export const AiAccountSwitcher: React.FC<AiAccountSwitcherProps> = ({
         setOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
     window.addEventListener("mousedown", onOutside);
+    window.addEventListener("keydown", onKeyDown, true);
     return () => {
       clearInterval(timer);
       window.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onKeyDown, true);
     };
   }, [open]);
 
@@ -89,7 +101,7 @@ export const AiAccountSwitcher: React.FC<AiAccountSwitcherProps> = ({
           }`}
         />
         <span className="max-w-[165px] truncate">
-          {activeProfile ? activeProfile.name : "Chưa có AI"}
+          {activeProfile ? (activeProfile.name.trim() || "Chưa đặt tên") : "Chưa có AI"}
         </span>
         {enabledCount > 1 && (ai?.auto_rotate || ai?.round_robin) && (
           <span className="rounded bg-emerald-500/20 px-1 text-[9px] font-bold text-emerald-300">
@@ -126,38 +138,53 @@ export const AiAccountSwitcher: React.FC<AiAccountSwitcherProps> = ({
             {profiles.map((p) => {
               const st = statusMap.get(p.id);
               const isActive = p.id === activeProfile?.id;
+              const isDisabled = !p.enabled;
               const cooling = (st?.cooldown_secs ?? 0) > 0;
               const ready = st ? st.logged_in : p.provider === "google";
 
               return (
                 <div
                   key={p.id}
+                  title={
+                    isDisabled
+                      ? "Tài khoản đang tắt — bật lại trong Quản lý"
+                      : undefined
+                  }
                   onClick={async () => {
+                    if (isDisabled) return;
                     await onSelectProfile(p.id);
                     setOpen(false);
                   }}
-                  className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition ${
-                    isActive
-                      ? "bg-emerald-500/16 text-[var(--text-primary)]"
-                      : "bg-[var(--bg-card)]/60 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                  } ${!p.enabled ? "opacity-50" : ""}`}
+                  className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition ${
+                    isDisabled
+                      ? "cursor-not-allowed bg-[var(--bg-card)]/60 text-[var(--text-secondary)] opacity-50"
+                      : isActive
+                      ? "cursor-pointer bg-emerald-500/16 text-[var(--text-primary)]"
+                      : "cursor-pointer bg-[var(--bg-card)]/60 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                  }`}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span
                         className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                          cooling
+                          isDisabled
+                            ? "bg-slate-500"
+                            : cooling
                             ? "bg-amber-400"
                             : ready
                             ? "bg-emerald-400"
                             : "bg-rose-400"
                         }`}
                       />
-                      <span className="truncate text-xs font-semibold">{p.name}</span>
+                      <span className="truncate text-xs font-semibold">
+                        {p.name.trim() || "Chưa đặt tên"}
+                      </span>
                     </div>
                     <div className="mt-0.5 flex items-center gap-1.5 pl-3 text-[10px] text-[var(--text-muted)]">
                       <span>{SHORT_PROVIDER[p.provider]}</span>
-                      {cooling ? (
+                      {isDisabled ? (
+                        <span className="text-[var(--text-muted)]">· Đã tắt</span>
+                      ) : cooling ? (
                         <span className="tabular-nums font-semibold text-amber-300">
                           · Nghỉ {st?.cooldown_secs}s
                         </span>

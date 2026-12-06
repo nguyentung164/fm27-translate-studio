@@ -16,6 +16,7 @@ import {
   Minimize2,
   Newspaper,
   RotateCcw,
+  Shield,
   Sparkles,
   Star,
   Wand2,
@@ -43,6 +44,7 @@ interface WorkbenchProps {
   onJumpRelative: (delta: number) => void;
   onNotify: (msg: string, tone?: "success" | "info" | "error") => void;
   flushRef: React.MutableRefObject<() => Promise<void>>;
+  modalOpen?: boolean;
 }
 
 const TOKEN_EXTRACT_RE = /\[%[^\]]+\]|\{[a-zA-Z0-9_#-]+\}/g;
@@ -92,6 +94,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
   onJumpRelative,
   onNotify,
   flushRef,
+  modalOpen = false,
 }) => {
   const [draft, setDraft] = useState("");
   const [livePreview, setLivePreview] = useState("");
@@ -105,6 +108,28 @@ export const Workbench: React.FC<WorkbenchProps> = ({
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastLoadedKeyRef = useRef<number | null>(null);
+  const lastSyncedViRef = useRef<string>("");
+  const draftRef = useRef<string>("");
+  draftRef.current = draft;
+  const pendingCommitsRef = useRef<string[]>([]);
+  const translateReqIdRef = useRef<number>(0);
+  const polishReqIdRef = useRef<number>(0);
+
+  const commitDraft = async (index: number, newVi: string) => {
+    const tracked = lastLoadedKeyRef.current === index;
+    if (tracked) {
+      pendingCommitsRef.current.push(newVi);
+    }
+    try {
+      await onCommit(index, newVi);
+    } catch (err) {
+      if (tracked) {
+        const idx = pendingCommitsRef.current.lastIndexOf(newVi);
+        if (idx !== -1) pendingCommitsRef.current.splice(idx, 1);
+      }
+      throw err;
+    }
+  };
 
   useEffect(() => {
     if (!detail) {
@@ -112,20 +137,58 @@ export const Workbench: React.FC<WorkbenchProps> = ({
       setLivePreview("");
       setTmMatches([]);
       setPolishResult(null);
+      translateReqIdRef.current += 1;
+      polishReqIdRef.current += 1;
+      setTranslating(false);
+      setPolishing(false);
       lastLoadedKeyRef.current = null;
+      lastSyncedViRef.current = "";
+      pendingCommitsRef.current = [];
       return;
     }
-    setDraft(detail.vietnamese);
-    setLivePreview(detail.preview_vi);
     if (lastLoadedKeyRef.current !== detail.index) {
-      lastLoadedKeyRef.current = detail.index;
+      const targetIdx = detail.index;
+      lastLoadedKeyRef.current = targetIdx;
+      lastSyncedViRef.current = detail.vietnamese;
+      pendingCommitsRef.current = [];
+      translateReqIdRef.current += 1;
+      polishReqIdRef.current += 1;
+      setTranslating(false);
+      setPolishing(false);
+      setDraft(detail.vietnamese);
+      setLivePreview(detail.preview_vi);
       setPolishResult(null);
       setLoadingTm(true);
       api
-        .findTmMatches(detail.index)
-        .then((m) => setTmMatches(m))
-        .catch(() => setTmMatches([]))
-        .finally(() => setLoadingTm(false));
+        .findTmMatches(targetIdx)
+        .then((m) => {
+          if (lastLoadedKeyRef.current === targetIdx) {
+            setTmMatches(m);
+          }
+        })
+        .catch(() => {
+          if (lastLoadedKeyRef.current === targetIdx) {
+            setTmMatches([]);
+          }
+        })
+        .finally(() => {
+          if (lastLoadedKeyRef.current === targetIdx) {
+            setLoadingTm(false);
+          }
+        });
+    } else if (detail.vietnamese !== lastSyncedViRef.current) {
+      lastSyncedViRef.current = detail.vietnamese;
+      const echoIdx = pendingCommitsRef.current.indexOf(detail.vietnamese);
+      if (echoIdx !== -1) {
+        pendingCommitsRef.current.splice(echoIdx, 1);
+        if (draftRef.current === detail.vietnamese) {
+          setLivePreview(detail.preview_vi);
+        }
+      } else {
+        pendingCommitsRef.current = [];
+        setDraft(detail.vietnamese);
+        setLivePreview(detail.preview_vi);
+      }
     }
   }, [detail]);
 
@@ -179,7 +242,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
   const handleSaveCurrent = async (jumpNext: boolean) => {
     if (!detail) return;
     if (draft !== detail.vietnamese) {
-      await onCommit(detail.index, draft);
+      await commitDraft(detail.index, draft);
     }
     if (jumpNext) {
       onJumpRelative(1);
@@ -189,16 +252,20 @@ export const Workbench: React.FC<WorkbenchProps> = ({
   useEffect(() => {
     flushRef.current = async () => {
       if (detail && draft !== detail.vietnamese) {
-        await onCommit(detail.index, draft);
+        await commitDraft(detail.index, draft);
       }
     };
   }, [flushRef, detail, draft, onCommit]);
 
   const handleAiTranslate = async () => {
     if (!detail || translating) return;
+    const targetIdx = detail.index;
+    const reqId = ++translateReqIdRef.current;
+    setPolishResult(null);
     setTranslating(true);
     try {
-      const res = await api.aiTranslateEntry(detail.index);
+      const res = await api.aiTranslateEntry(targetIdx);
+      if (lastLoadedKeyRef.current !== targetIdx || translateReqIdRef.current !== reqId) return;
       setDraft(res.translated);
       if (res.rotated_from) {
         onNotify(
@@ -210,41 +277,57 @@ export const Workbench: React.FC<WorkbenchProps> = ({
       }
       textareaRef.current?.focus();
     } catch (err) {
-      onNotify(String(err), "error");
+      if (lastLoadedKeyRef.current === targetIdx && translateReqIdRef.current === reqId) {
+        onNotify(String(err), "error");
+      }
     } finally {
-      setTranslating(false);
+      if (translateReqIdRef.current === reqId) {
+        setTranslating(false);
+      }
     }
   };
 
   const handleAiPolish = async () => {
     if (!detail || polishing || translating) return;
+    const targetIdx = detail.index;
+    const reqId = ++polishReqIdRef.current;
     setPolishing(true);
     try {
       if (draft !== detail.vietnamese) {
-        await onCommit(detail.index, draft);
+        await commitDraft(targetIdx, draft);
+        if (lastLoadedKeyRef.current !== targetIdx || polishReqIdRef.current !== reqId) return;
       }
-      const res = await api.aiPolishEntry(detail.index);
+      const res = await api.aiPolishEntry(targetIdx);
+      if (lastLoadedKeyRef.current !== targetIdx || polishReqIdRef.current !== reqId) return;
       setPolishResult(res);
       if (res.suggestions.length === 0) {
         onNotify("AI không trả về gợi ý chuốt văn nào cho dòng này.", "info");
       }
     } catch (err) {
-      onNotify(String(err), "error");
+      if (lastLoadedKeyRef.current === targetIdx && polishReqIdRef.current === reqId) {
+        onNotify(String(err), "error");
+      }
     } finally {
-      setPolishing(false);
+      if (polishReqIdRef.current === reqId) {
+        setPolishing(false);
+      }
     }
   };
 
+  const handleAiTranslateRef = useRef(handleAiTranslate);
+  handleAiTranslateRef.current = handleAiTranslate;
+
   useEffect(() => {
+    if (modalOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "d") {
         e.preventDefault();
-        handleAiTranslate();
+        handleAiTranslateRef.current();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [modalOpen]);
 
   if (!detail) {
     return (
@@ -429,7 +512,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
           <div className="ml-1 flex items-center rounded-lg bg-[var(--bg-elevated)] p-0.5">
             <button
               onClick={() => {
-                if (isDirtyDraft) onCommit(detail.index, draft);
+                if (isDirtyDraft) commitDraft(detail.index, draft);
                 onJumpRelative(-1);
               }}
               title="Dòng trước (Alt+↑)"
@@ -439,7 +522,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
             </button>
             <button
               onClick={() => {
-                if (isDirtyDraft) onCommit(detail.index, draft);
+                if (isDirtyDraft) commitDraft(detail.index, draft);
                 onJumpRelative(1);
               }}
               title="Dòng tiếp theo (Alt+↓)"
@@ -487,6 +570,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
             {detail.english && (
               <div className="flex items-center gap-1">
                 <button
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setDraft(detail.english)}
                   className="rounded-lg px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 >
@@ -505,7 +589,14 @@ export const Workbench: React.FC<WorkbenchProps> = ({
             )}
           </div>
 
-          <div className="min-h-[40px] whitespace-pre-wrap text-[14px] leading-relaxed text-[var(--text-primary)]">
+          <div
+            onMouseDown={(e) => {
+              if ((e.target as HTMLElement).closest("button")) {
+                e.preventDefault();
+              }
+            }}
+            className="min-h-[40px] whitespace-pre-wrap text-[14px] leading-relaxed text-[var(--text-primary)]"
+          >
             {detail.english ? (
               <TokenText text={detail.english} onTokenClick={insertAtCursor} />
             ) : (
@@ -523,6 +614,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
               {enTokens.map((tok) => (
                 <button
                   key={tok}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertAtCursor(tok)}
                   className="rounded-md bg-sky-500/14 px-2 py-0.5 font-mono text-[11px] text-sky-300 transition hover:bg-sky-500/26"
                 >
@@ -603,7 +695,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
             onChange={(e) => setDraft(e.target.value)}
             onBlur={() => {
               if (detail && draft !== detail.vietnamese) {
-                onCommit(detail.index, draft);
+                commitDraft(detail.index, draft);
               }
             }}
             onKeyDown={(e) => {
@@ -615,7 +707,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                 handleSaveCurrent(true);
               } else if (e.altKey && e.key === "ArrowUp") {
                 e.preventDefault();
-                if (isDirtyDraft) onCommit(detail.index, draft);
+                if (isDirtyDraft) commitDraft(detail.index, draft);
                 onJumpRelative(-1);
               }
             }}
@@ -643,6 +735,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                     {detail.qa.missing_tokens.map((tok) => (
                       <button
                         key={tok}
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => insertAtCursor(tok)}
                         className="rounded-md bg-rose-500/24 px-2 py-0.5 font-mono text-[11px] text-rose-100 hover:bg-rose-500/38"
                       >
@@ -728,6 +821,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                   <button
                     key={`${s.style}_${idx}`}
                     type="button"
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => {
                       setDraft(s.text);
                       onNotify(`Đã áp dụng sắc thái "${cardLabel}"`, "success");
@@ -752,7 +846,10 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                     </div>
 
                     <div className="flex items-center justify-between gap-2 pt-1 text-[10.5px]">
-                      <span className="truncate text-[var(--text-muted)]">
+                      <span
+                        title={s.note}
+                        className="truncate text-[var(--text-muted)]"
+                      >
                         {s.note || "Nhấp để chèn vào ô dịch"}
                       </span>
                       <span className="shrink-0 font-semibold text-emerald-300">
@@ -817,7 +914,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                 </div>
               </div>
             ) : uiKind === "headline" ? (
-              <div className="rounded-xl bg-gradient-to-r from-[#182438]/95 via-[#131d2e]/95 to-[#1a2235]/95 px-4 py-3 shadow-inner">
+              <div className="fm-dark-surface rounded-xl bg-gradient-to-r from-[#182438]/95 via-[#131d2e]/95 to-[#1a2235]/95 px-4 py-3 shadow-inner">
                 <div className="mb-1.5 flex items-center gap-1.5">
                   <Newspaper className="h-3.5 w-3.5 text-emerald-400" />
                   <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-emerald-300">
@@ -829,7 +926,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                 </div>
               </div>
             ) : uiKind === "inbox" ? (
-              <div className="rounded-xl bg-[#0f1726]/92 p-3.5">
+              <div className="fm-dark-surface rounded-xl bg-[#0f1726]/92 p-3.5">
                 <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
                   <div className="flex items-center gap-2">
                     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300">
@@ -845,8 +942,20 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                   {previewText}
                 </div>
               </div>
+            ) : uiKind === "tactics" ? (
+              <div className="rounded-xl bg-emerald-500/10 px-4 py-3">
+                <div className="mb-1.5 flex items-center gap-1.5">
+                  <Shield className="h-3.5 w-3.5 text-emerald-400" />
+                  <span className="rounded bg-emerald-500/18 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-emerald-300">
+                    Chiến thuật FM27
+                  </span>
+                </div>
+                <div className="whitespace-pre-wrap text-[13.5px] font-medium leading-relaxed text-[var(--text-primary)]">
+                  {previewText}
+                </div>
+              </div>
             ) : (
-              <div className="whitespace-pre-wrap rounded-xl bg-black/30 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[#f3ede0]">
+              <div className="whitespace-pre-wrap rounded-xl bg-[var(--bg-input)] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[var(--text-primary)]">
                 {previewText}
               </div>
             )}
@@ -953,6 +1062,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                     {matchedGlossary.map((g, i) => (
                       <button
                         key={i}
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => insertAtCursor(g.vi)}
                         title={`Nhấp để chèn "${g.vi}" vào vị trí con trỏ`}
                         className="flex items-center gap-2 rounded-xl bg-[var(--bg-elevated)] px-2.5 py-1.5 text-left transition hover:bg-emerald-500/16"
@@ -1011,6 +1121,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                           </div>
                         </div>
                         <button
+                          onMouseDown={(e) => e.preventDefault()}
                           onClick={() => {
                             setDraft(m.vietnamese);
                             onNotify(`Đã áp dụng gợi ý từ #${m.key_id}`, "info");

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   AlertTriangle,
@@ -146,11 +146,28 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
   const [progress, setProgress] = useState<BatchProgressEvent | null>(null);
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [workers, setWorkers] = useState<Record<number, WorkerSlotState>>({});
+  const [runError, setRunError] = useState<string | null>(null);
   const wasOpenRef = useRef(false);
+  const logContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const handleSafeClose = useCallback(() => {
+    if (running) return;
+    setProgress(null);
+    setLogs([]);
+    setWorkers({});
+    setRunError(null);
+    setStopping(false);
+    onClose();
+  }, [running, onClose]);
 
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false;
+      setProgress(null);
+      setLogs([]);
+      setWorkers({});
+      setRunError(null);
+      setStopping(false);
       return;
     }
     if (!wasOpenRef.current) {
@@ -164,9 +181,28 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
       setProgress(null);
       setLogs([]);
       setWorkers({});
+      setRunError(null);
       setStopping(false);
     }
   }, [open, currentFilter, activeTopic, ai?.profiles]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !running) {
+        handleSafeClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, running, handleSafeClose]);
+
+  useEffect(() => {
+    const el = logContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [logs]);
 
   useEffect(() => {
     if (!open) return;
@@ -280,6 +316,7 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
     setProgress(null);
     setLogs([]);
     setWorkers({});
+    setRunError(null);
     try {
       const res = await api.runBatchTranslate(
         targetFilter,
@@ -290,7 +327,24 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
       );
       await onCompleted(res.affected, res.stats);
     } catch (err) {
-      onNotify(String(err), "error");
+      const msg = String(err);
+      setRunError(msg);
+      setWorkers((prev) => {
+        const keys = Object.keys(prev);
+        if (keys.length === 0) return prev;
+        const next: Record<number, WorkerSlotState> = {};
+        for (const k of keys) {
+          const id = Number(k);
+          const w = prev[id];
+          const st = w.state.toLowerCase();
+          next[id] =
+            st === "working" || st === "translating" || st === "rotated"
+              ? { ...w, state: "error" }
+              : w;
+        }
+        return next;
+      });
+      onNotify(msg, "error");
     } finally {
       setRunning(false);
       setStopping(false);
@@ -306,6 +360,7 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
     .map(([id, w]) => ({ id: Number(id), ...w }))
     .sort((a, b) => a.id - b.id);
   const hasZeroWorkerId = workerEntries.some((w) => w.id === 0);
+  const workerSlotCount = Math.max(concurrency, workerEntries.length);
   const showWorkerGrid = concurrency > 1 || workerEntries.length > 0;
 
   const handleStop = async () => {
@@ -341,7 +396,7 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
       onClick={() => {
-        if (!running) onClose();
+        if (!running) handleSafeClose();
       }}
     >
       <div
@@ -365,7 +420,7 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
           </div>
 
           <button
-            onClick={onClose}
+            onClick={handleSafeClose}
             disabled={running}
             className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
           >
@@ -413,7 +468,7 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
 
             <button
               onClick={() => {
-                onClose();
+                handleSafeClose();
                 onOpenSettings();
               }}
               disabled={running}
@@ -586,12 +641,14 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
           </div>
 
           {/* Live Progress & Stream Output */}
-          {(running || progress) && (
+          {(running || progress || runError) && (
             <div className="space-y-3 rounded-2xl bg-[var(--bg-card)] p-4">
               <div className="flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
                   {running ? (
                     <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
+                  ) : runError ? (
+                    <AlertTriangle className="h-4 w-4 text-rose-400" />
                   ) : progress?.cancelled ? (
                     <AlertTriangle className="h-4 w-4 text-amber-400" />
                   ) : (
@@ -606,6 +663,8 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
                               ? ` bằng ${progress.active_profile}`
                               : "..."
                           }`
+                      : runError
+                      ? "Dịch hàng loạt gặp lỗi"
                       : progress?.cancelled
                       ? "Đã dừng theo yêu cầu"
                       : "Hoàn tất dịch hàng loạt!"}
@@ -626,6 +685,12 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
                 </div>
               </div>
 
+              {!running && runError && (
+                <div className="rounded-xl bg-rose-500/14 px-3 py-2 text-[11.5px] text-rose-300">
+                  {runError}
+                </div>
+              )}
+
               <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-input)]">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-violet-500 via-emerald-400 to-teal-300 transition-all duration-300"
@@ -636,83 +701,88 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
               {/* Live Multi-Worker Grid */}
               {showWorkerGrid && (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {workerEntries.length > 0
-                    ? workerEntries.map((w) => {
-                        const displayNum = hasZeroWorkerId ? w.id + 1 : w.id;
-                        const st = formatWorkerState(w.state);
-                        return (
-                          <div
-                            key={w.id}
-                            className="animate-fade-slide flex items-center justify-between gap-2.5 rounded-xl bg-[var(--bg-input)]/85 px-3 py-2"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className={`h-2 w-2 shrink-0 rounded-full ${st.dotCls}`}
-                                />
-                                <span className="text-[11px] font-bold text-[var(--text-primary)]">
-                                  Luồng #{displayNum}
-                                </span>
-                                <span
-                                  className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-semibold ${st.badgeCls}`}
-                                >
-                                  {st.label}
-                                </span>
-                              </div>
-                              <div className="mt-0.5 truncate text-[11px] text-[var(--text-secondary)]">
-                                {w.profile}
-                              </div>
-                            </div>
-                            <div className="shrink-0 text-right tabular-nums">
-                              <div className="text-[11.5px] font-bold text-emerald-300">
-                                {w.count} lượt
-                              </div>
-                              {w.lastKeyId !== null && (
-                                <div className="font-mono text-[9.5px] text-[var(--text-muted)]">
-                                  #{w.lastKeyId}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })
-                    : Array.from({ length: concurrency }, (_, idx) => (
+                  {Array.from({ length: workerSlotCount }, (_, idx) => {
+                    const slotNum = idx + 1;
+                    const workerKey = hasZeroWorkerId ? idx : slotNum;
+                    const w = workers[workerKey];
+                    if (w) {
+                      const st = formatWorkerState(w.state);
+                      return (
                         <div
-                          key={idx}
-                          className="flex items-center justify-between gap-2.5 rounded-xl bg-[var(--bg-input)]/75 px-3 py-2"
+                          key={slotNum}
+                          className="animate-fade-slide flex items-center justify-between gap-2.5 rounded-xl bg-[var(--bg-input)]/85 px-3 py-2"
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
                               <span
-                                className={`h-2 w-2 shrink-0 rounded-full ${
-                                  running
-                                    ? "animate-pulse bg-emerald-400"
-                                    : "bg-slate-500"
-                                }`}
+                                className={`h-2 w-2 shrink-0 rounded-full ${st.dotCls}`}
                               />
                               <span className="text-[11px] font-bold text-[var(--text-primary)]">
-                                Luồng #{idx + 1}
+                                Luồng #{slotNum}
+                              </span>
+                              <span
+                                className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-semibold ${st.badgeCls}`}
+                              >
+                                {st.label}
                               </span>
                             </div>
-                            <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
-                              {running
-                                ? enabledProfiles[idx]?.name ?? "Đang nhận lô..."
-                                : "Chờ bắt đầu"}
+                            <div className="mt-0.5 truncate text-[11px] text-[var(--text-secondary)]">
+                              {w.profile}
                             </div>
                           </div>
-                          <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
-                            0 lượt
-                          </span>
+                          <div className="shrink-0 text-right tabular-nums">
+                            <div className="text-[11.5px] font-bold text-emerald-300">
+                              {w.count} lượt
+                            </div>
+                            {w.lastKeyId !== null && (
+                              <div className="font-mono text-[9.5px] text-[var(--text-muted)]">
+                                #{w.lastKeyId}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      ))}
+                      );
+                    }
+                    return (
+                      <div
+                        key={slotNum}
+                        className="flex items-center justify-between gap-2.5 rounded-xl bg-[var(--bg-input)]/75 px-3 py-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`h-2 w-2 shrink-0 rounded-full ${
+                                running
+                                  ? "animate-pulse bg-emerald-400"
+                                  : "bg-slate-500"
+                              }`}
+                            />
+                            <span className="text-[11px] font-bold text-[var(--text-primary)]">
+                              Luồng #{slotNum}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+                            Đang chờ phân bổ...
+                          </div>
+                        </div>
+                        <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
+                          0 lượt
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
               {logs.length > 0 && (
-                <div className="studio-scroll max-h-44 space-y-1 overflow-y-auto rounded-xl bg-[var(--bg-input)] p-2.5 font-mono text-[11px]">
+                <div
+                  ref={logContainerRef}
+                  className="studio-scroll max-h-44 space-y-1 overflow-y-auto rounded-xl bg-[var(--bg-input)] p-2.5 font-mono text-[11px]"
+                >
                   {logs.map((line) => (
                     <div
                       key={line.id}
+                      title={line.text}
                       className={`truncate ${
                         line.kind === "err"
                           ? "text-rose-300"
@@ -748,7 +818,7 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
             ) : (
               <>
                 <button
-                  onClick={onClose}
+                  onClick={handleSafeClose}
                   className="rounded-xl bg-[var(--bg-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
                 >
                   Đóng

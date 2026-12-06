@@ -11,7 +11,7 @@
     --bg-active: rgba(16, 185, 129, 0.13);
     --text-primary: #eef2f8;
     --text-secondary: #94a3b8;
-    --text-muted: #64748b;
+    --text-muted: #8494ad;
     --accent: #10b981;
     --accent-soft: rgba(16, 185, 129, 0.15);
     --card-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.55);
@@ -126,14 +126,58 @@ html.light .fm-pitch-card {
   box-shadow: var(--card-shadow);
 }
 
-/* Crisp light-mode contrast tuning for semantic accents */
-html.light .text-emerald-300, html.light .text-emerald-200 { color: #047857; }
-html.light .text-emerald-400 { color: #059669; }
-html.light .text-sky-300, html.light .text-sky-200 { color: #0369a1; }
-html.light .text-sky-400 { color: #0284c7; }
-html.light .text-cyan-300 { color: #0e7490; }
-html.light .text-amber-300, html.light .text-amber-200, html.light .text-amber-100 { color: #b45309; }
-html.light .text-orange-300, html.light .text-orange-200 { color: #c2410c; }
-html.light .text-rose-300, html.light .text-rose-200 { color: #be123c; }
-html.light .text-violet-300, html.light .text-violet-200 { color: #6d28d9; }
-html.light .text-yellow-300 { color: #a16207; }
+/* Crisp light-mode contrast tuning for semantic accents (excluding dark surfaces) */
+html.light
+  :is(
+    .text-emerald-300,
+    .text-emerald-200,
+    .text-emerald-200\/95,
+    .text-emerald-400\/90,
+    .text-emerald-400\/80
+  ):not(.fm-dark-surface):not(.fm-dark-surface *) {
+  color: #047857;
+}
+html.light .text-emerald-400:not(.fm-dark-surface):not(.fm-dark-surface *) {
+  color: #059669;
+}
+html.light
+  :is(.text-sky-300, .text-sky-200, .text-sky-400\/80):not(.fm-dark-surface):not(
+    .fm-dark-surface *
+  ) {
+  color: #0369a1;
+}
+html.light .text-sky-400:not(.fm-dark-surface):not(.fm-dark-surface *) {
+  color: #0284c7;
+}
+html.light .text-cyan-300:not(.fm-dark-surface):not(.fm-dark-surface *) {
+  color: #0e7490;
+}
+html.light
+  :is(.text-amber-400, .text-amber-300, .text-amber-200, .text-amber-100):not(
+    .fm-dark-surface
+  ):not(.fm-dark-surface *) {
+  color: #b45309;
+}
+html.light
+  :is(.text-orange-300, .text-orange-200):not(.fm-dark-surface):not(.fm-dark-surface *) {
+  color: #c2410c;
+}
+html.light
+  :is(
+    .text-rose-400,
+    .text-rose-300,
+    .text-rose-300\/90,
+    .text-rose-200,
+    .text-rose-200\/90,
+    .text-rose-200\/80,
+    .text-rose-100
+  ):not(.fm-dark-surface):not(.fm-dark-surface *) {
+  color: #be123c;
+}
+html.light
+  :is(.text-violet-300, .text-violet-200):not(.fm-dark-surface):not(.fm-dark-surface *) {
+  color: #6d28d9;
+}
+html.light .text-yellow-300:not(.fm-dark-surface):not(.fm-dark-surface *) {
+  color: #a16207;
+}

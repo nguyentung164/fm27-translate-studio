@@ -156,6 +156,7 @@ export const BatchReplaceModal: React.FC<BatchReplaceModalProps> = ({
                 <option value="untranslated">Chỉ dòng chưa dịch</option>
                 <option value="broken_tokens">Chỉ dòng lỗi thẻ biến</option>
                 <option value="legacy_male">Chỉ dòng biến cũ [%male#]</option>
+                <option value="has_tokens">Có biến động [%...]</option>
                 <option value="modified">Chỉ dòng đã sửa</option>
                 <option value="bookmarked">Chỉ dòng đã đánh dấu</option>
               </select>

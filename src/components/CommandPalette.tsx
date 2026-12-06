@@ -37,6 +37,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const itemRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
+  const wasOpenRef = useRef(false);
+  const prevQueryRef = useRef(query);
+  const commandsRef = useRef(commands);
+  commandsRef.current = commands;
 
   const grouped = useMemo(() => {
     const tokens = normalizeSearch(query.trim())
@@ -73,34 +77,46 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return { sections, flatItems };
   }, [commands, query]);
 
-  // Reset search & focus input whenever palette opens
+  // Reset search & focus input ONLY when palette transitions false -> true
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
+
     setQuery("");
-    const firstEnabled = commands.findIndex((c) => !c.disabled);
+    const firstEnabled = commandsRef.current.findIndex((c) => !c.disabled);
     setActiveIndex(firstEnabled >= 0 ? firstEnabled : 0);
     const frame = requestAnimationFrame(() => {
       inputRef.current?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [open, commands]);
+  }, [open]);
 
-  // Keep activeIndex pointing to a valid enabled item when query filters change
+  // Reset activeIndex to first non-disabled match when query changes; keep valid when commands refresh
   useEffect(() => {
     if (!open) return;
+    const queryChanged = prevQueryRef.current !== query;
+    prevQueryRef.current = query;
+
     const flat = grouped.flatItems;
     if (flat.length === 0) {
       setActiveIndex(-1);
+      return;
+    }
+    const firstEnabled = flat.findIndex((c) => !c.disabled);
+    const fallbackIdx = firstEnabled >= 0 ? firstEnabled : 0;
+
+    if (queryChanged) {
+      setActiveIndex(fallbackIdx);
       return;
     }
     setActiveIndex((prev) => {
       if (prev >= 0 && prev < flat.length && !flat[prev].disabled) {
         return prev;
       }
-      const firstEnabled = flat.findIndex((c) => !c.disabled);
-      return firstEnabled >= 0 ? firstEnabled : 0;
+      return fallbackIdx;
     });
-  }, [open, grouped.flatItems]);
+  }, [open, query, grouped.flatItems]);
 
   // Scroll active highlight row into view
   useEffect(() => {

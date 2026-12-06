@@ -499,7 +499,12 @@ fn any_brace_re() -> &'static Regex {
 fn readable_char_len(text: &str) -> usize {
     let stripped = fm_token_re().replace_all(text, "");
     let stripped = any_brace_re().replace_all(&stripped, "");
-    stripped.trim().chars().count()
+    stripped
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .count()
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -731,5 +736,14 @@ mod tests {
         assert_eq!(empty.en_len, 0);
         assert_eq!(empty.ratio_pct, 0);
         assert_eq!(empty.overflow_risk, "ok");
+
+        // Collapsed whitespace runs after stripping tokens match TS readableCharLen
+        let ws = analyze_ui_context(
+            "Sign [%person#1]   for   [%team#1]",
+            "Ký   [%person#1]   cho [%team#1]",
+            "button",
+        );
+        assert_eq!(ws.en_len, "Sign for".chars().count());
+        assert_eq!(ws.vi_len, "Ký cho".chars().count());
     }
 }

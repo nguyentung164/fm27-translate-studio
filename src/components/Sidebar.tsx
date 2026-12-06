@@ -20,6 +20,7 @@ import {
   ShieldAlert,
   Sparkles,
   Star,
+  Tag,
   Trophy,
   Users,
   Wrench,
@@ -57,7 +58,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onFixAllLegacy,
   onAddMissingKeys,
 }) => {
-  const [topicsOpen, setTopicsOpen] = useState(true);
+  const [topicsOpen, setTopicsOpen] = useState(false);
   const total = stats?.total ?? 0;
   const translated = stats?.translated ?? 0;
   const pct = total > 0 ? (translated / total) * 100 : 0;
@@ -152,7 +153,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: "media",
-      label: "Họp báo & Truyền thông",
+      label: "Họp báo & Tin tức",
       count: stats?.topic_counts?.media ?? 0,
       icon: <Mic className="h-3.5 w-3.5 text-sky-400" />,
     },
@@ -179,6 +180,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: "CLB & Giải đấu",
       count: stats?.topic_counts?.club ?? 0,
       icon: <Shield className="h-3.5 w-3.5 text-orange-400" />,
+    },
+    {
+      id: "other",
+      label: "Khác",
+      count: stats?.topic_counts?.other ?? 0,
+      icon: <Tag className="h-3.5 w-3.5 text-slate-400" />,
     },
   ];
 
@@ -467,8 +474,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Compact Hotkey Cheat Strip */}
-      <div className="m-2.5 rounded-xl bg-[var(--bg-card)] p-2.5 text-[10.5px] text-[var(--text-muted)]">
-        <div className="grid grid-cols-2 gap-x-2 gap-y-1">
+      <div className="m-2.5 rounded-xl bg-[var(--bg-card)] p-2.5 text-[10px] text-[var(--text-muted)]">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1">
           <div className="flex items-center justify-between">
             <span>Tìm nhanh</span>
             <kbd className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--text-secondary)]">

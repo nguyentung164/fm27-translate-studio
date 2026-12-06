@@ -227,6 +227,7 @@ pub struct DetectedPaths {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JsonPatchItem {
     pub key_id: u32,
+    #[serde(default)]
     pub english: String,
     pub vietnamese: String,
 }
@@ -612,7 +613,8 @@ impl WorkspaceState {
                         "comment" => re.is_match(&e.comment),
                         "key" => re.is_match(&e.key_id.to_string()),
                         _ => {
-                            re.is_match(&e.vietnamese)
+                            re.is_match(&e.key_id.to_string())
+                                || re.is_match(&e.vietnamese)
                                 || re.is_match(&e.english)
                                 || re.is_match(&e.comment)
                         }
@@ -833,10 +835,10 @@ impl WorkspaceState {
             if inter == 0 || cand_cnt == 0 {
                 continue;
             }
-            let union = tw_len + cand_cnt - inter;
-            let pct = ((inter * 100) / union.max(1)) as u8;
-            if pct >= 45 {
-                scored.push((pct.min(99), e.index));
+            let union = (tw_len + cand_cnt - inter).max(1);
+            let score = ((inter * 100) / union).min(99) as u8;
+            if score >= 45 {
+                scored.push((score, e.index));
             }
         }
 
@@ -1125,7 +1127,6 @@ impl WorkspaceState {
         }
 
         let mut added = 0usize;
-        let mut added_keys: HashSet<u32> = HashSet::new();
         for (kid, en, comment, opt_comm_vi) in plan.new_entries {
             if self.key_to_index.contains_key(&kid) {
                 continue;
@@ -1159,12 +1160,20 @@ impl WorkspaceState {
             rec.recompute_qa();
             self.key_to_index.insert(kid, idx);
             self.entries.push(rec);
-            added_keys.insert(kid);
             added += 1;
         }
-        if !added_keys.is_empty() {
+        if let Ok(doc) = load_ltf_or_zip(Path::new(new_en_path)) {
+            let mut missing_en_entries = Vec::new();
+            for (kid, le) in &doc.entries {
+                if !self.key_to_index.contains_key(kid) {
+                    missing_en_entries.push((*kid, le.english.clone(), le.comment.clone()));
+                }
+            }
+            missing_en_entries.sort_by_key(|x| x.0);
+            self.missing_en_entries = missing_en_entries;
+        } else {
             self.missing_en_entries
-                .retain(|(kid, _, _)| !added_keys.contains(kid));
+                .retain(|(kid, _, _)| !self.key_to_index.contains_key(kid));
         }
 
         let vi_changed = if !plan.vi_updates.is_empty() {
@@ -1297,7 +1306,8 @@ impl WorkspaceState {
         let mut incoming: Vec<(u32, String)> = Vec::new();
         if ext == "json" {
             let raw = fs::read_to_string(p).map_err(|e| format!("Không đọc được file JSON: {e}"))?;
-            let items: Vec<JsonPatchItem> = serde_json::from_str(&raw)
+            let clean = raw.trim_start_matches('\u{feff}');
+            let items: Vec<JsonPatchItem> = serde_json::from_str(clean)
                 .map_err(|e| format!("Định dạng JSON patch không hợp lệ: {e}"))?;
             for it in items {
                 incoming.push((it.key_id, it.vietnamese));

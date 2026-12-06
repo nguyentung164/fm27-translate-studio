@@ -49,6 +49,7 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
   const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
   const [deletingPath, setDeletingPath] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [diffRefreshTick, setDiffRefreshTick] = useState(0);
 
   const wasOpenRef = useRef(false);
   const diffReqIdRef = useRef(0);
@@ -75,10 +76,15 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false;
+      setSelectedPath(null);
+      setDiff(null);
+      setDiffError(null);
+      setConfirmDeletePath(null);
       return;
     }
     if (!wasOpenRef.current) {
       wasOpenRef.current = true;
+      setSelectedPath(null);
       setDiff(null);
       setDiffError(null);
       setConfirmDeletePath(null);
@@ -88,6 +94,7 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
 
   useEffect(() => {
     if (!open || !selectedPath) {
+      diffReqIdRef.current += 1;
       setDiff(null);
       setDiffError(null);
       setLoadingDiff(false);
@@ -113,18 +120,18 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
         if (diffReqIdRef.current !== reqId) return;
         setLoadingDiff(false);
       });
-  }, [open, selectedPath]);
+  }, [open, selectedPath, diffRefreshTick]);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !restoring) {
+      if (e.key === "Escape" && !restoring && !deletingPath) {
         onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, restoring, onClose]);
+  }, [open, restoring, deletingPath, onClose]);
 
   if (!open) return null;
 
@@ -151,7 +158,15 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
   };
 
   const handleRestore = async () => {
-    if (!selectedBackup || restoring) return;
+    if (
+      !selectedBackup ||
+      restoring ||
+      !diff ||
+      diff.changed_count === 0 ||
+      Boolean(deletingPath)
+    ) {
+      return;
+    }
     setRestoring(true);
     try {
       const res = await api.restoreBackup(selectedBackup.path);
@@ -172,7 +187,7 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
       onClick={() => {
-        if (!restoring) onClose();
+        if (!restoring && !deletingPath) onClose();
       }}
     >
       <div
@@ -198,8 +213,12 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => void loadBackups()}
-              disabled={loadingList || restoring}
+              onClick={() => {
+                void loadBackups().then(() => {
+                  setDiffRefreshTick((t) => t + 1);
+                });
+              }}
+              disabled={loadingList || restoring || Boolean(deletingPath)}
               className="flex items-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               <RefreshCw
@@ -209,7 +228,7 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
             </button>
             <button
               onClick={onClose}
-              disabled={restoring}
+              disabled={restoring || Boolean(deletingPath)}
               className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
             >
               <X className="h-4 w-4" />
@@ -496,12 +515,19 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
                   {/* Restore Action Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-card)] px-4 py-3">
                     <div className="text-[11px] text-[var(--text-muted)]">
-                      Chỉ khôi phục vào bộ nhớ làm việc — file .ltc chỉ đổi khi bạn bấm Lưu
+                      {diff && diff.changed_count === 0
+                        ? "Bản sao lưu giống hệt bản hiện tại"
+                        : "Chỉ khôi phục vào bộ nhớ làm việc — file .ltc chỉ đổi khi bạn bấm Lưu"}
                     </div>
                     <button
                       type="button"
                       onClick={() => void handleRestore()}
-                      disabled={restoring}
+                      disabled={
+                        restoring ||
+                        !diff ||
+                        diff.changed_count === 0 ||
+                        Boolean(deletingPath)
+                      }
                       className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-1.5 text-xs font-semibold text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.3)] transition hover:bg-emerald-400 disabled:opacity-40"
                     >
                       {restoring ? (

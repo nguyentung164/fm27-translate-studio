@@ -88,16 +88,16 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       className="relative z-30 flex h-12 shrink-0 select-none items-center justify-between bg-[var(--bg-surface)] px-3.5"
     >
       {/* Left: Brand & Active File Pill */}
-      <div className="flex items-center gap-3" data-tauri-drag-region>
-        <div className="flex items-center gap-2.5" data-tauri-drag-region>
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-400 to-emerald-600 text-[11px] font-black tracking-tight text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.32)]">
+      <div className="flex min-w-0 items-center gap-3" data-tauri-drag-region>
+        <div className="flex min-w-0 items-center gap-2.5" data-tauri-drag-region>
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-400 to-emerald-600 text-[11px] font-black tracking-tight text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.32)]">
             FM
           </div>
-          <div className="flex flex-col leading-none" data-tauri-drag-region>
-            <span className="text-[13px] font-semibold tracking-tight text-[var(--text-primary)]">
+          <div className="flex min-w-0 flex-col leading-none" data-tauri-drag-region>
+            <span className="truncate text-[13px] font-semibold tracking-tight text-[var(--text-primary)]">
               FM27 Việt Hóa Studio
             </span>
-            <span className="text-[10px] font-medium text-[var(--text-muted)]">
+            <span className="truncate text-[10px] font-medium text-[var(--text-muted)]">
               Tauri v2 · Trình dịch .LTC/.LTF chuyên dụng
             </span>
           </div>
@@ -110,9 +110,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               ? `Đang mở: ${stats.ltc_path}\nNhấp để mở file .ltc khác`
               : "Mở file .ltc"
           }
-          className="flex items-center gap-2 rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1 text-xs transition hover:bg-emerald-500/14"
+          className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1 text-xs transition hover:bg-emerald-500/14"
         >
-          <FolderOpen className="h-3.5 w-3.5 text-emerald-400" />
+          <FolderOpen className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
           <span className="max-w-[190px] truncate font-medium text-[var(--text-primary)]">
             {stats?.loaded ? basename(stats.ltc_path) : "Mở file .ltc..."}
           </span>
@@ -124,7 +124,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         </button>
 
         {/* Undo / Redo */}
-        <div className="flex items-center rounded-lg bg-[var(--bg-elevated)] p-0.5">
+        <div className="flex shrink-0 items-center rounded-lg bg-[var(--bg-elevated)] p-0.5">
           <button
             onClick={onUndo}
             disabled={!stats?.can_undo}
@@ -153,11 +153,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       </div>
 
       {/* Right: Studio Tools, Save CTA, Window Controls */}
-      <div className="flex items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1">
         <button
           onClick={onOpenPalette}
           title="Bảng lệnh nhanh (Ctrl+Shift+P)"
-          className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
         >
           <Command className="h-3.5 w-3.5 text-emerald-400" />
           <span className="hidden xl:inline">Lệnh nhanh</span>
@@ -171,7 +171,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               ? "Thoát chế độ Tập trung (Ctrl+\\)"
               : "Chế độ Tập trung (Ctrl+\\)"
           }
-          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-35 ${
+          className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-35 ${
             zenMode
               ? "bg-emerald-500/20 text-emerald-300 shadow-[0_0_0_2px_rgba(16,185,129,0.28)]"
               : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -189,7 +189,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           onClick={onOpenBatchTranslate}
           disabled={!stats?.loaded}
           title="Dịch hàng loạt bằng AI đa tài khoản (Ctrl+Shift+D)"
-          className="flex items-center gap-1.5 rounded-lg bg-violet-500/14 px-2.5 py-1.5 text-xs font-medium text-violet-200 transition hover:bg-violet-500/24 disabled:opacity-35"
+          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-violet-500/14 px-2.5 py-1.5 text-xs font-medium text-violet-200 transition hover:bg-violet-500/24 disabled:opacity-35"
         >
           <Sparkles className="h-3.5 w-3.5 text-violet-300" />
           <span className="hidden lg:inline">Dịch hàng loạt</span>
@@ -199,7 +199,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           onClick={onOpenReplace}
           disabled={!stats?.loaded}
           title="Tìm & Thay thế hàng loạt (Ctrl+H)"
-          className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-35"
+          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-35"
         >
           <Replace className="h-3.5 w-3.5 text-sky-400" />
           <span className="hidden lg:inline">Thay hàng loạt</span>
@@ -208,7 +208,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         <button
           onClick={onOpenGlossary}
           title="Từ điển thuật ngữ bóng đá FM27"
-          className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
         >
           <BookOpen className="h-3.5 w-3.5 text-amber-400" />
           <span className="hidden lg:inline">Từ điển FM</span>
@@ -217,7 +217,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         <button
           onClick={onOpenSettings}
           title="Cài đặt AI (Tài khoản Sub / API), Sao lưu & Xuất/Nhập"
-          className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
         >
           <Settings className="h-3.5 w-3.5" />
           <span className="hidden xl:inline">Cài đặt</span>
@@ -226,7 +226,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         <button
           onClick={onToggleTheme}
           title={dark ? "Chuyển sang giao diện Sáng" : "Chuyển sang giao diện Tối"}
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
         >
           {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
         </button>
@@ -236,7 +236,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           onClick={onSave}
           disabled={!stats?.loaded || saving}
           title="Đóng gói & Lưu file .ltc cho game (Ctrl+S)"
-          className={`ml-1.5 flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all disabled:opacity-40 ${
+          className={`ml-1.5 flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-all disabled:opacity-40 ${
             modified > 0
               ? "bg-emerald-500 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.4)] hover:bg-emerald-400"
               : "bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-emerald-500/15"
@@ -258,7 +258,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         </button>
 
         {/* Native Window Controls */}
-        <div className="ml-2 flex items-center gap-0.5">
+        <div className="ml-2 flex shrink-0 items-center gap-0.5">
           <button
             onClick={handleMinimize}
             title="Thu nhỏ"

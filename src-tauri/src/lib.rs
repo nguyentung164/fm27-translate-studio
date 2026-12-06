@@ -114,9 +114,21 @@ struct TokenRepairProgressEvent {
     finished: bool,
 }
 
+fn read_ws<'a>(
+    state: &'a State<'_, AppState>,
+) -> std::sync::RwLockReadGuard<'a, crate::store::WorkspaceState> {
+    state.0.read().unwrap_or_else(|e| e.into_inner())
+}
+
+fn write_ws<'a>(
+    state: &'a State<'_, AppState>,
+) -> std::sync::RwLockWriteGuard<'a, crate::store::WorkspaceState> {
+    state.0.write().unwrap_or_else(|e| e.into_inner())
+}
+
 #[tauri::command]
 fn detect_paths(state: State<'_, AppState>) -> DetectedPaths {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     detect_fm27_paths(&ws.config)
 }
 
@@ -126,13 +138,13 @@ fn open_workspace(
     en_path: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<WorkspaceStats, String> {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     ws.load_workspace(&ltc_path, en_path.as_deref())
 }
 
 #[tauri::command]
 fn get_stats(state: State<'_, AppState>) -> WorkspaceStats {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     ws.stats()
 }
 
@@ -141,7 +153,7 @@ fn query_entries(
     params: QueryParams,
     state: State<'_, AppState>,
 ) -> Result<QueryResultDto, String> {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     ws.query(&params)
 }
 
@@ -150,7 +162,7 @@ fn get_entry_detail(
     index: usize,
     state: State<'_, AppState>,
 ) -> Result<EntryDetailDto, String> {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     ws.detail(index)
 }
 
@@ -160,7 +172,7 @@ fn update_entry(
     vietnamese: String,
     state: State<'_, AppState>,
 ) -> Result<UpdateResultDto, String> {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     let detail = ws.update_entry(index, vietnamese)?;
     let stats = ws.stats();
     Ok(UpdateResultDto { detail, stats })
@@ -171,7 +183,7 @@ fn revert_entry(
     index: usize,
     state: State<'_, AppState>,
 ) -> Result<UpdateResultDto, String> {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     let detail = ws.revert_entry(index)?;
     let stats = ws.stats();
     Ok(UpdateResultDto { detail, stats })
@@ -182,7 +194,7 @@ fn toggle_bookmark(
     index: usize,
     state: State<'_, AppState>,
 ) -> Result<(bool, WorkspaceStats), String> {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     let b = ws.toggle_bookmark(index)?;
     let stats = ws.stats();
     Ok((b, stats))
@@ -190,7 +202,7 @@ fn toggle_bookmark(
 
 #[tauri::command]
 fn undo_action(state: State<'_, AppState>) -> UndoRedoResultDto {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     let res = ws.undo();
     let stats = ws.stats();
     match res {
@@ -211,7 +223,7 @@ fn undo_action(state: State<'_, AppState>) -> UndoRedoResultDto {
 
 #[tauri::command]
 fn redo_action(state: State<'_, AppState>) -> UndoRedoResultDto {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     let res = ws.redo();
     let stats = ws.stats();
     match res {
@@ -232,7 +244,7 @@ fn redo_action(state: State<'_, AppState>) -> UndoRedoResultDto {
 
 #[tauri::command]
 fn find_tm_matches(index: usize, state: State<'_, AppState>) -> Vec<TmMatchDto> {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     ws.find_tm_matches(index, 5)
 }
 
@@ -246,7 +258,7 @@ fn fix_entry_legacy_male(
     index: usize,
     state: State<'_, AppState>,
 ) -> Result<UpdateResultDto, String> {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     let (en, vi) = {
         let e = ws
             .entries
@@ -262,7 +274,7 @@ fn fix_entry_legacy_male(
 
 #[tauri::command]
 fn fix_all_legacy_male(state: State<'_, AppState>) -> BatchActionResultDto {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     let affected = ws.fix_all_legacy_male_tags();
     let stats = ws.stats();
     BatchActionResultDto { affected, stats }
@@ -270,7 +282,7 @@ fn fix_all_legacy_male(state: State<'_, AppState>) -> BatchActionResultDto {
 
 #[tauri::command]
 fn add_missing_keys(state: State<'_, AppState>) -> BatchActionResultDto {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     let affected = ws.add_missing_en_keys();
     let stats = ws.stats();
     BatchActionResultDto { affected, stats }
@@ -285,7 +297,7 @@ fn preview_batch_replace(
     case_sensitive: bool,
     state: State<'_, AppState>,
 ) -> Result<ReplacePreviewDto, String> {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     ws.preview_replace(&find, &replace, &filter, use_regex, case_sensitive, 40)
 }
 
@@ -298,7 +310,7 @@ fn apply_batch_replace(
     case_sensitive: bool,
     state: State<'_, AppState>,
 ) -> Result<BatchActionResultDto, String> {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     let affected = ws.apply_replace(&find, &replace, &filter, use_regex, case_sensitive)?;
     let stats = ws.stats();
     Ok(BatchActionResultDto { affected, stats })
@@ -309,7 +321,7 @@ fn save_ltc_file(
     target_path: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<SaveResultDto, String> {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     let (saved_path, backup_path) = ws.save_ltc(target_path.as_deref())?;
     let stats = ws.stats();
     Ok(SaveResultDto {
@@ -321,13 +333,13 @@ fn save_ltc_file(
 
 #[tauri::command]
 fn export_ltf_file(path: String, state: State<'_, AppState>) -> Result<usize, String> {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     ws.export_ltf(&path)
 }
 
 #[tauri::command]
 fn export_json_patch(path: String, state: State<'_, AppState>) -> Result<usize, String> {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     ws.export_json_patch(&path)
 }
 
@@ -336,7 +348,7 @@ fn import_translations(
     path: String,
     state: State<'_, AppState>,
 ) -> Result<BatchActionResultDto, String> {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     let affected = ws.import_patch_or_ltf(&path)?;
     let stats = ws.stats();
     Ok(BatchActionResultDto { affected, stats })
@@ -344,7 +356,7 @@ fn import_translations(
 
 #[tauri::command]
 fn get_config(state: State<'_, AppState>) -> AppConfig {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     ws.config.clone()
 }
 
@@ -355,7 +367,7 @@ fn save_settings(
     state: State<'_, AppState>,
 ) -> Result<AppConfig, String> {
     ai.ensure_default_profiles();
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     ws.config.auto_backup = auto_backup;
     ws.config.ai = ai;
     save_app_config(&ws.config)?;
@@ -367,7 +379,7 @@ fn set_active_profile(
     profile_id: String,
     state: State<'_, AppState>,
 ) -> Result<AppConfig, String> {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     if ws.config.ai.profiles.iter().any(|p| p.id == profile_id) {
         ws.config.ai.active_profile_id = profile_id;
         save_app_config(&ws.config)?;
@@ -381,7 +393,7 @@ fn set_pool_options(
     round_robin: bool,
     state: State<'_, AppState>,
 ) -> Result<AppConfig, String> {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     ws.config.ai.auto_rotate = auto_rotate;
     ws.config.ai.round_robin = round_robin;
     save_app_config(&ws.config)?;
@@ -393,7 +405,7 @@ fn save_glossary(
     terms: Vec<GlossaryTerm>,
     state: State<'_, AppState>,
 ) -> Result<Vec<GlossaryTerm>, String> {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     ws.config.glossary = terms.clone();
     save_app_config(&ws.config)?;
     Ok(terms)
@@ -406,7 +418,7 @@ fn detect_cli_tools() -> Vec<CliToolStatus> {
 
 #[tauri::command]
 fn get_ai_profiles_status(state: State<'_, AppState>) -> Vec<ProfileStatusDto> {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     get_profiles_status(&ws.config.ai)
 }
 
@@ -450,7 +462,7 @@ async fn ai_translate_entry(
     state: State<'_, AppState>,
 ) -> Result<AiTranslateResultDto, String> {
     let (english, context, ai, glossary) = {
-        let ws = state.0.read().unwrap();
+        let ws = read_ws(&state);
         let e = ws
             .entries
             .get(index)
@@ -488,7 +500,7 @@ async fn run_batch_translate(
     batch_cancel_flag().store(false, Ordering::SeqCst);
 
     let (targets, ai, glossary) = {
-        let ws = state.0.read().unwrap();
+        let ws = read_ws(&state);
         (
             ws.collect_batch_targets(&filter, topic.as_deref().unwrap_or("all"), limit),
             ws.config.ai.clone(),
@@ -498,7 +510,7 @@ async fn run_batch_translate(
 
     let total = targets.len();
     if total == 0 {
-        let stats = state.0.read().unwrap().stats();
+        let stats = read_ws(&state).stats();
         return Ok(BatchActionResultDto { affected: 0, stats });
     }
 
@@ -677,7 +689,7 @@ async fn run_batch_translate(
     final_updates.sort_by_key(|(idx, _)| *idx);
 
     let (affected, stats) = {
-        let mut ws = state.0.write().unwrap();
+        let mut ws = write_ws(&state);
         let aff = ws.apply_batch_translations(
             final_updates,
             format!("Dịch hàng loạt AI ({succeeded} dòng)"),
@@ -715,7 +727,7 @@ async fn ai_polish_entry(
     state: State<'_, AppState>,
 ) -> Result<PolishResultDto, String> {
     let (english, current_vi, context, ai, glossary) = {
-        let ws = state.0.read().unwrap();
+        let ws = read_ws(&state);
         let e = ws
             .entries
             .get(index)
@@ -745,7 +757,7 @@ async fn ai_repair_broken_tokens(
     token_repair_cancel_flag().store(false, Ordering::SeqCst);
 
     let (targets, ai, glossary) = {
-        let ws = state.0.read().unwrap();
+        let ws = read_ws(&state);
         (
             ws.collect_broken_token_targets(limit),
             ws.config.ai.clone(),
@@ -877,7 +889,7 @@ fn apply_token_repairs(
     updates: Vec<(usize, String)>,
     state: State<'_, AppState>,
 ) -> BatchActionResultDto {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     let count_hint = updates.len();
     let affected = ws.apply_batch_translations(
         updates,
@@ -893,7 +905,7 @@ fn analyze_fm_patch(
     community_path: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<PatchAnalysisDto, String> {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     if !ws.loaded {
         return Err("Chưa mở file .ltc nào để so sánh bản cập nhật.".into());
     }
@@ -916,7 +928,7 @@ fn apply_fm_patch(
     bookmark_changed_en: bool,
     state: State<'_, AppState>,
 ) -> Result<BatchActionResultDto, String> {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     if !ws.loaded {
         return Err("Chưa mở file .ltc nào để áp dụng bản cập nhật.".into());
     }
@@ -940,7 +952,7 @@ fn scan_consistency(
     max_groups: Option<usize>,
     state: State<'_, AppState>,
 ) -> Vec<ConsistencyGroupDto> {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     scan_consistency_groups(&ws.entries, &ws.config.glossary, max_groups.unwrap_or(80))
 }
 
@@ -952,7 +964,7 @@ fn unify_consistency_group(
     from_variants: Vec<String>,
     state: State<'_, AppState>,
 ) -> BatchActionResultDto {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     let affected = ws.apply_consistency_unify(&english, &target_vi, &source, &from_variants);
     let stats = ws.stats();
     BatchActionResultDto { affected, stats }
@@ -960,7 +972,7 @@ fn unify_consistency_group(
 
 #[tauri::command]
 fn list_backups(state: State<'_, AppState>) -> Result<Vec<BackupEntryDto>, String> {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     list_backups_for_ltc(&ws.ltc_path)
 }
 
@@ -969,7 +981,7 @@ fn diff_backup(
     backup_path: String,
     state: State<'_, AppState>,
 ) -> Result<BackupDiffDto, String> {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     diff_backup_against_entries(&ws.ltc_path, &backup_path, &ws.entries, &ws.key_to_index)
 }
 
@@ -978,7 +990,7 @@ fn restore_backup(
     backup_path: String,
     state: State<'_, AppState>,
 ) -> Result<BatchActionResultDto, String> {
-    let mut ws = state.0.write().unwrap();
+    let mut ws = write_ws(&state);
     let updates = collect_backup_restore_updates(
         &ws.ltc_path,
         &backup_path,
@@ -1000,7 +1012,7 @@ fn restore_backup(
 
 #[tauri::command]
 fn delete_backup(backup_path: String, state: State<'_, AppState>) -> Result<(), String> {
-    let ws = state.0.read().unwrap();
+    let ws = read_ws(&state);
     delete_backup_file(&ws.ltc_path, &backup_path)
 }
 

@@ -29,6 +29,7 @@ import {
   Sparkles,
   Star,
   Sun,
+  Tag,
   Trophy,
   Undo2,
   UserCheck,
@@ -101,6 +102,8 @@ export default function App() {
     readSavedWidth("fm27_list_w", DEFAULT_LIST_W, 300, 780)
   );
   const [draggingDivider, setDraggingDivider] = useState<"left" | "right" | null>(null);
+  const sidebarWidthRef = useRef(sidebarWidth);
+  sidebarWidthRef.current = sidebarWidth;
 
   // Query state
   const [filter, setFilter] = useState<FilterKind>("all");
@@ -157,11 +160,18 @@ export default function App() {
 
       const onMove = (e: MouseEvent) => {
         const dx = e.clientX - startClientX;
+        const vw = window.innerWidth;
+        const reserve = 364; // 360px min Workbench + 4px net width of 2 dividers
         if (which === "left") {
-          const next = Math.max(195, Math.min(360, startW + dx));
-          setSidebarWidth(next);
+          const maxSidebar = Math.min(360, Math.max(195, vw - 300 - reserve));
+          const nextSidebar = Math.max(195, Math.min(maxSidebar, startW + dx));
+          setSidebarWidth(nextSidebar);
+          const maxList = Math.min(780, Math.max(300, vw - nextSidebar - reserve));
+          setListWidth((prev) =>
+            nextSidebar + prev > vw - reserve ? Math.max(300, Math.min(maxList, prev)) : prev
+          );
         } else {
-          const maxList = Math.max(360, window.innerWidth - sidebarWidth - 360);
+          const maxList = Math.min(780, Math.max(300, vw - sidebarWidth - reserve));
           const next = Math.max(300, Math.min(maxList, startW + dx));
           setListWidth(next);
         }
@@ -180,6 +190,22 @@ export default function App() {
     },
     [sidebarWidth, listWidth]
   );
+
+  // Re-clamp split panes on window resize so Workbench always keeps >= 360px
+  useEffect(() => {
+    const clampPanes = () => {
+      const vw = window.innerWidth;
+      const reserve = 364; // 360px min Workbench + 4px net width of 2 dividers
+      const maxSidebar = Math.min(360, Math.max(195, vw - 300 - reserve));
+      const nextSidebar = Math.max(195, Math.min(maxSidebar, sidebarWidthRef.current));
+      const maxList = Math.min(780, Math.max(300, vw - nextSidebar - reserve));
+      setSidebarWidth(nextSidebar);
+      setListWidth((prev) => Math.max(300, Math.min(maxList, prev)));
+    };
+    clampPanes();
+    window.addEventListener("resize", clampPanes);
+    return () => window.removeEventListener("resize", clampPanes);
+  }, []);
 
   // Persist widths cleanly when drag finishes
   useEffect(() => {
@@ -528,8 +554,22 @@ export default function App() {
     [notify]
   );
 
-  const handleRequestClose = useCallback(() => {
-    if ((stats?.modified ?? 0) > 0) {
+  const handleRequestClose = useCallback(async () => {
+    try {
+      await flushDraftRef.current();
+    } catch {
+      // ignore flush error
+    }
+    let latest = stats;
+    if (stats?.loaded) {
+      try {
+        latest = await api.getStats();
+        setStats(latest);
+      } catch {
+        // fallback to current stats
+      }
+    }
+    if ((latest?.modified ?? 0) > 0) {
       setCloseConfirmOpen(true);
     } else {
       try {
@@ -538,7 +578,7 @@ export default function App() {
         window.close();
       }
     }
-  }, [stats?.modified]);
+  }, [stats]);
 
   const handleSelectRow = useCallback(
     (row: EntryRowDto) => {
@@ -565,19 +605,19 @@ export default function App() {
     [selectedIndex, loadEntryDetail]
   );
 
-  useEffect(() => {
-    const anyModalOpen =
-      replaceOpen ||
-      batchOpen ||
-      glossaryOpen ||
-      settingsOpen ||
-      closeConfirmOpen ||
-      tokenRepairOpen ||
-      patchUpdaterOpen ||
-      consistencyOpen ||
-      backupsOpen ||
-      paletteOpen;
+  const anyModalOpen =
+    replaceOpen ||
+    batchOpen ||
+    glossaryOpen ||
+    settingsOpen ||
+    closeConfirmOpen ||
+    tokenRepairOpen ||
+    patchUpdaterOpen ||
+    consistencyOpen ||
+    backupsOpen ||
+    paletteOpen;
 
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
@@ -594,8 +634,16 @@ export default function App() {
         if (stats?.loaded) setZenMode((v) => !v);
       } else if (mod && key === "k") {
         e.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
+        if (zenMode) {
+          setZenMode(false);
+          requestAnimationFrame(() => {
+            searchInputRef.current?.focus();
+            searchInputRef.current?.select();
+          });
+        } else {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        }
       } else if (mod && key === "s") {
         e.preventDefault();
         handleSaveLtc();
@@ -619,10 +667,6 @@ export default function App() {
         }
       } else if (e.key === "Escape") {
         setPaletteOpen(false);
-        setTokenRepairOpen(false);
-        setPatchUpdaterOpen(false);
-        setConsistencyOpen(false);
-        setBackupsOpen(false);
         setReplaceOpen(false);
         setGlossaryOpen(false);
         setSettingsOpen(false);
@@ -644,16 +688,8 @@ export default function App() {
     handleUndo,
     handleRedo,
     stats?.loaded,
-    replaceOpen,
-    batchOpen,
-    glossaryOpen,
-    settingsOpen,
-    closeConfirmOpen,
-    tokenRepairOpen,
-    patchUpdaterOpen,
-    consistencyOpen,
-    backupsOpen,
-    paletteOpen,
+    zenMode,
+    anyModalOpen,
   ]);
 
   const paletteCommands = useMemo<PaletteCommand[]>(() => {
@@ -913,11 +949,11 @@ export default function App() {
       },
       {
         id: "topic:media",
-        label: "Chủ đề: Họp báo & Truyền thông",
+        label: "Chủ đề: Họp báo & Tin tức",
         subtitle: `${(stats?.topic_counts?.media ?? 0).toLocaleString("vi-VN")} chuỗi`,
         group: "Bộ lọc nhanh & Chủ đề Game",
         icon: <Mic className="h-4 w-4 text-sky-400" />,
-        keywords: "topic chu de hop bao truyen thong media press news",
+        keywords: "topic chu de hop bao tin tuc truyen thong media press news",
         disabled: !loaded,
         action: () => setTopic("media"),
       },
@@ -960,6 +996,16 @@ export default function App() {
         keywords: "topic chu de clb giai dau club league competition",
         disabled: !loaded,
         action: () => setTopic("club"),
+      },
+      {
+        id: "topic:other",
+        label: "Chủ đề: Khác",
+        subtitle: `${(stats?.topic_counts?.other ?? 0).toLocaleString("vi-VN")} chuỗi`,
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <Tag className="h-4 w-4 text-slate-400" />,
+        keywords: "topic chu de khac other misc",
+        disabled: !loaded,
+        action: () => setTopic("other"),
       },
     ];
 
@@ -1041,91 +1087,90 @@ export default function App() {
         />
       ) : (
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          {!zenMode && (
-            <>
-              <Sidebar
-                width={sidebarWidth}
-                stats={stats}
-                activeFilter={filter}
-                activeTopic={topic}
-                onSelectFilter={(f) => setFilter(f)}
-                onSelectTopic={(t) => setTopic(t)}
-                onOpenBatchTranslate={() => setBatchOpen(true)}
-                onOpenTokenRepair={() => setTokenRepairOpen(true)}
-                onOpenConsistency={() => setConsistencyOpen(true)}
-                onOpenPatchUpdater={() => setPatchUpdaterOpen(true)}
-                onOpenBackups={() => setBackupsOpen(true)}
-                onFixAllLegacy={handleFixAllLegacy}
-                onAddMissingKeys={handleAddMissingKeys}
-              />
+          <div className={zenMode ? "hidden" : "flex min-h-0 shrink-0"}>
+            <Sidebar
+              width={sidebarWidth}
+              stats={stats}
+              activeFilter={filter}
+              activeTopic={topic}
+              onSelectFilter={(f) => setFilter(f)}
+              onSelectTopic={(t) => setTopic(t)}
+              onOpenBatchTranslate={() => setBatchOpen(true)}
+              onOpenTokenRepair={() => setTokenRepairOpen(true)}
+              onOpenConsistency={() => setConsistencyOpen(true)}
+              onOpenPatchUpdater={() => setPatchUpdaterOpen(true)}
+              onOpenBackups={() => setBackupsOpen(true)}
+              onFixAllLegacy={handleFixAllLegacy}
+              onAddMissingKeys={handleAddMissingKeys}
+            />
 
-              {/* Invisible No-Border Resize Handle 1 (Sidebar <-> EntryList) */}
+            {/* Invisible No-Border Resize Handle 1 (Sidebar <-> EntryList) */}
+            <div
+              onMouseDown={(e) => {
+                e.preventDefault();
+                startDragDivider("left", e.clientX);
+              }}
+              onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_W)}
+              title="Kéo để chỉnh độ rộng thanh trái · Nhấp đúp để đặt lại"
+              className="group relative z-20 -mx-1 flex w-2.5 shrink-0 cursor-col-resize items-center justify-center"
+            >
               <div
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  startDragDivider("left", e.clientX);
-                }}
-                onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_W)}
-                title="Kéo để chỉnh độ rộng thanh trái · Nhấp đúp để đặt lại"
-                className="group relative z-20 -mx-1 flex w-2.5 shrink-0 cursor-col-resize items-center justify-center"
-              >
-                <div
-                  className={`h-full w-[2px] rounded-full transition-all ${
-                    draggingDivider === "left"
-                      ? "bg-emerald-400 opacity-100 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
-                      : "bg-emerald-400/70 opacity-0 group-hover:opacity-100"
-                  }`}
-                />
-              </div>
-
-              <EntryList
-                width={listWidth}
-                loaded={stats.loaded}
-                filter={filter}
-                topic={topic}
-                search={search}
-                searchScope={searchScope}
-                useRegex={useRegex}
-                caseSensitive={caseSensitive}
-                selectedIndex={selectedIndex}
-                revision={listRevision}
-                searchInputRef={searchInputRef}
-                onClearTopic={() => setTopic("all")}
-                onSearchChange={setSearch}
-                onSearchScopeChange={setSearchScope}
-                onToggleRegex={() => setUseRegex((v) => !v)}
-                onToggleCase={() => setCaseSensitive((v) => !v)}
-                onSelectRow={handleSelectRow}
-                onToggleBookmark={handleToggleBookmark}
-                onProvideNavigation={handleProvideNav}
+                className={`h-full w-[2px] rounded-full transition-all ${
+                  draggingDivider === "left"
+                    ? "bg-emerald-400 opacity-100 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
+                    : "bg-emerald-400/70 opacity-0 group-hover:opacity-100"
+                }`}
               />
+            </div>
 
-              {/* Invisible No-Border Resize Handle 2 (EntryList <-> Workbench) */}
+            <EntryList
+              width={listWidth}
+              loaded={stats.loaded}
+              filter={filter}
+              topic={topic}
+              search={search}
+              searchScope={searchScope}
+              useRegex={useRegex}
+              caseSensitive={caseSensitive}
+              selectedIndex={selectedIndex}
+              revision={listRevision}
+              searchInputRef={searchInputRef}
+              onClearTopic={() => setTopic("all")}
+              onSearchChange={setSearch}
+              onSearchScopeChange={setSearchScope}
+              onToggleRegex={() => setUseRegex((v) => !v)}
+              onToggleCase={() => setCaseSensitive((v) => !v)}
+              onSelectRow={handleSelectRow}
+              onToggleBookmark={handleToggleBookmark}
+              onProvideNavigation={handleProvideNav}
+            />
+
+            {/* Invisible No-Border Resize Handle 2 (EntryList <-> Workbench) */}
+            <div
+              onMouseDown={(e) => {
+                e.preventDefault();
+                startDragDivider("right", e.clientX);
+              }}
+              onDoubleClick={() => setListWidth(DEFAULT_LIST_W)}
+              title="Kéo để chỉnh độ rộng danh sách · Nhấp đúp để đặt lại"
+              className="group relative z-20 -mx-1 flex w-2.5 shrink-0 cursor-col-resize items-center justify-center"
+            >
               <div
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  startDragDivider("right", e.clientX);
-                }}
-                onDoubleClick={() => setListWidth(DEFAULT_LIST_W)}
-                title="Kéo để chỉnh độ rộng danh sách · Nhấp đúp để đặt lại"
-                className="group relative z-20 -mx-1 flex w-2.5 shrink-0 cursor-col-resize items-center justify-center"
-              >
-                <div
-                  className={`h-full w-[2px] rounded-full transition-all ${
-                    draggingDivider === "right"
-                      ? "bg-emerald-400 opacity-100 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
-                      : "bg-emerald-400/70 opacity-0 group-hover:opacity-100"
-                  }`}
-                />
-              </div>
-            </>
-          )}
+                className={`h-full w-[2px] rounded-full transition-all ${
+                  draggingDivider === "right"
+                    ? "bg-emerald-400 opacity-100 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
+                    : "bg-emerald-400/70 opacity-0 group-hover:opacity-100"
+                }`}
+              />
+            </div>
+          </div>
 
           <Workbench
             detail={detail}
             glossary={config?.glossary ?? []}
             aiProviderLabel={aiProviderLabel}
             zenMode={zenMode}
+            modalOpen={anyModalOpen}
             onToggleZenMode={() => setZenMode((v) => !v)}
             onCommit={handleCommitEntry}
             onRevert={handleRevertEntry}
@@ -1333,11 +1378,11 @@ export default function App() {
       )}
 
       {/* Floating Toasts */}
-      <div className="pointer-events-none fixed top-14 right-4 z-50 flex flex-col gap-2">
+      <div className="pointer-events-none fixed bottom-9 left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2">
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`animate-fade-slide flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-md ${
+            className={`fm-dark-surface animate-fade-slide flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-md ${
               t.tone === "success"
                 ? "bg-emerald-950/92 text-emerald-200"
                 : t.tone === "error"

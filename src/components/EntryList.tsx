@@ -18,7 +18,7 @@ const PAGE_SIZE = 120;
 const TOPIC_LABELS: Record<TopicKind, string> = {
   all: "Tất cả chủ đề",
   transfer: "Chuyển nhượng & HĐ",
-  media: "Họp báo & Truyền thông",
+  media: "Họp báo & Tin tức",
   match: "Trận đấu & Chiến thuật",
   squad: "Cầu thủ & Đào tạo trẻ",
   ui: "Giao diện & Menu",
@@ -92,18 +92,13 @@ export const EntryList: React.FC<EntryListProps> = ({
 
   const reqSeqRef = useRef(0);
   const selectedPosRef = useRef<number>(-1);
+  const queryKey = `${filter}|${topic}|${debouncedSearch}|${searchScope}|${useRegex ? 1 : 0}|${caseSensitive ? 1 : 0}`;
+  const prevQueryKeyRef = useRef(queryKey);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 95);
     return () => clearTimeout(t);
   }, [search]);
-
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = 0;
-    }
-    setScrollTop(0);
-  }, [filter, topic, debouncedSearch, searchScope, useRegex, caseSensitive]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -117,7 +112,9 @@ export const EntryList: React.FC<EntryListProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  const startRow = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 25);
+  const queryChanged = prevQueryKeyRef.current !== queryKey;
+  const effectiveScrollTop = queryChanged ? 0 : scrollTop;
+  const startRow = Math.max(0, Math.floor(effectiveScrollTop / ROW_HEIGHT) - 25);
   const pageBucket = Math.floor(startRow / 40) * 40;
 
   const fetchSlice = useCallback(
@@ -143,6 +140,8 @@ export const EntryList: React.FC<EntryListProps> = ({
         setRows(res.rows);
       } catch (err) {
         if (mySeq !== reqSeqRef.current) return;
+        setRows([]);
+        setTotalMatched(0);
         setQueryErr(String(err));
       } finally {
         if (mySeq === reqSeqRef.current) setLoading(false);
@@ -152,8 +151,17 @@ export const EntryList: React.FC<EntryListProps> = ({
   );
 
   useEffect(() => {
-    fetchSlice(pageBucket);
-  }, [fetchSlice, pageBucket, revision]);
+    const isNewQuery = prevQueryKeyRef.current !== queryKey;
+    if (isNewQuery) {
+      prevQueryKeyRef.current = queryKey;
+      selectedPosRef.current = -1;
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = 0;
+      }
+      setScrollTop(0);
+    }
+    fetchSlice(isNewQuery ? 0 : pageBucket);
+  }, [fetchSlice, pageBucket, revision, queryKey]);
 
   useEffect(() => {
     const pos = rows.findIndex((r) => r.index === selectedIndex);
@@ -455,7 +463,13 @@ export const EntryList: React.FC<EntryListProps> = ({
                         <TokenText
                           text={row.vietnamese}
                           compact
-                          highlight={debouncedSearch}
+                          highlight={
+                            searchScope === "all" || searchScope === "vi"
+                              ? debouncedSearch
+                              : ""
+                          }
+                          highlightCaseSensitive={caseSensitive}
+                          highlightRegex={useRegex}
                         />
                       </div>
 
@@ -464,10 +478,16 @@ export const EntryList: React.FC<EntryListProps> = ({
                           <TokenText
                             text={row.english}
                             compact
-                            highlight={debouncedSearch}
+                            highlight={
+                              searchScope === "all" || searchScope === "en"
+                                ? debouncedSearch
+                                : ""
+                            }
+                            highlightCaseSensitive={caseSensitive}
+                            highlightRegex={useRegex}
                           />
                         ) : (
-                          <span className="italic opacity-45">
+                          <span className="italic opacity-75">
                             Không có chuỗi gốc EN tương ứng
                           </span>
                         )}
