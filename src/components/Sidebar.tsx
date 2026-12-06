@@ -212,21 +212,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="tabular-nums text-[10px] font-bold text-[var(--text-primary)]">
+                <span className="tabular-nums text-[11px] font-bold text-[var(--text-primary)]">
                   {pct.toFixed(1)}%
                 </span>
               </div>
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+              <div className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
                 <Globe2 className="h-3 w-3" />
                 <span className="truncate">{stats?.lang_name || "FM27 Language"}</span>
               </div>
               <div className="mt-0.5 flex items-baseline gap-1 truncate">
-                <span className="tabular-nums text-sm font-bold leading-tight text-[var(--text-primary)]">
+                <span className="tabular-nums text-[15px] font-bold leading-tight text-[var(--text-primary)]">
                   {translated.toLocaleString("vi-VN")}
                 </span>
-                <span className="tabular-nums truncate text-[10px] text-[var(--text-muted)]">
+                <span className="tabular-nums truncate text-[11px] text-[var(--text-muted)]">
                   / {total.toLocaleString("vi-VN")}
                 </span>
               </div>
@@ -244,7 +244,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Filter & Topic Navigation */}
       <div className="studio-scroll flex-1 overflow-y-auto px-2 pb-2">
-        <div className="mb-1 px-2 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
           Bộ lọc thông minh
         </div>
 
@@ -255,7 +255,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 key={item.id}
                 onClick={() => onSelectFilter(item.id)}
-                className={`group relative flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-[12px] transition-all ${
+                className={`group relative flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-[13px] transition-all ${
                   active
                     ? "bg-[var(--bg-active)] font-semibold text-[var(--text-primary)]"
                     : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -269,7 +269,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="truncate">{item.label}</span>
                 </span>
                 <span
-                  className={`tabular-nums ml-1.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                  className={`tabular-nums ml-1.5 shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${
                     item.badgeCls
                       ? item.badgeCls
                       : active
@@ -288,7 +288,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="mt-2.5">
           <button
             onClick={() => setTopicsOpen((v) => !v)}
-            className="mb-0.5 flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]"
+            className="mb-0.5 flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]"
           >
             <span className="flex items-center gap-1.5">
               {topicsOpen ? (
@@ -311,7 +311,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     key={item.id}
                     onClick={() => onSelectTopic(item.id)}
-                    className={`group relative flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-[11.5px] transition-all ${
+                    className={`group relative flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-xs transition-all ${
                       active
                         ? "bg-sky-500/14 font-semibold text-[var(--text-primary)]"
                         : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -325,7 +325,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span className="truncate">{item.label}</span>
                     </span>
                     <span
-                      className={`tabular-nums ml-1.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                      className={`tabular-nums ml-1.5 shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${
                         active
                           ? "bg-sky-500/20 text-sky-300"
                           : "bg-slate-500/10 text-[var(--text-muted)]"
@@ -343,7 +343,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* One-Click Inline Maintenance Pills (only actions unique to Sidebar) */}
         {hasQuickFixes && stats && (
           <div className="mt-2.5 space-y-1">
-            <div className="px-2 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               Xử lý nhanh 1 chạm
             </div>
 
@@ -352,13 +352,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={onAddMissingKeys}
                 title="Bổ sung các dòng mới có trong example.zip nhưng chưa có trong .ltc"
-                className="flex w-full items-center justify-between gap-2 rounded-lg bg-sky-500/12 px-2 py-1.5 text-left text-[11px] font-semibold text-sky-300 transition hover:bg-sky-500/20"
+                className="flex w-full items-center justify-between gap-2 rounded-lg bg-sky-500/12 px-2 py-1.5 text-left text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20"
               >
                 <span className="flex min-w-0 items-center gap-1.5">
                   <FilePlus2 className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">Bổ sung key EN mới</span>
                 </span>
-                <span className="tabular-nums shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[9.5px]">
+                <span className="tabular-nums shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px]">
                   +{stats.missing_from_ltc.toLocaleString("vi-VN")}
                 </span>
               </button>
@@ -369,13 +369,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={onFixAllLegacy}
                 title="Đổi toàn bộ [%male#] sang [%person#] chuẩn FM27 (hoàn tác được bằng Ctrl+Z)"
-                className="flex w-full items-center justify-between gap-2 rounded-lg bg-orange-500/12 px-2 py-1.5 text-left text-[11px] font-semibold text-orange-300 transition hover:bg-orange-500/20"
+                className="flex w-full items-center justify-between gap-2 rounded-lg bg-orange-500/12 px-2 py-1.5 text-left text-xs font-semibold text-orange-300 transition hover:bg-orange-500/20"
               >
                 <span className="flex min-w-0 items-center gap-1.5">
                   <Sparkles className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">Đổi [%male#] → [%person#]</span>
                 </span>
-                <span className="tabular-nums shrink-0 rounded bg-orange-500/20 px-1.5 py-0.5 text-[9.5px]">
+                <span className="tabular-nums shrink-0 rounded bg-orange-500/20 px-1.5 py-0.5 text-[10px]">
                   {stats.legacy_male_tags.toLocaleString("vi-VN")}
                 </span>
               </button>
@@ -385,7 +385,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Compact Hotkey Cheat Strip */}
-      <div className="m-2 mt-0.5 rounded-xl bg-[var(--bg-card)] p-2 text-[9.5px] text-[var(--text-muted)]">
+      <div className="m-2 mt-0.5 rounded-xl bg-[var(--bg-card)] p-2 text-[10px] text-[var(--text-muted)]">
         <div className="grid grid-cols-2 gap-x-3 gap-y-1">
           <div className="flex items-center justify-between">
             <span>Tìm nhanh</span>

@@ -599,10 +599,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <Settings className="h-3.5 w-3.5" />
             </div>
             <div>
-              <h3 className="text-[13px] font-semibold leading-tight text-[var(--text-primary)]">
+              <h3 className="text-sm font-semibold leading-tight text-[var(--text-primary)]">
                 Cài đặt Studio &amp; Kho tài khoản AI đa luồng
               </h3>
-              <p className="text-[10.5px] text-[var(--text-muted)]">
+              <p className="text-[11px] text-[var(--text-muted)]">
                 Quản lý nhiều tài khoản Google Gemini, Codex, Claude &amp; API Key · Tự xoay vòng khi hết quota
               </p>
             </div>
@@ -612,7 +612,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex items-center rounded-lg bg-[var(--bg-input)] p-0.5">
               <button
                 onClick={() => setTab("ai")}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-medium transition ${
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                   tab === "ai"
                     ? "bg-emerald-500/18 text-emerald-300"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -623,7 +623,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
               <button
                 onClick={() => setTab("files")}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-medium transition ${
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                   tab === "files"
                     ? "bg-sky-500/18 text-sky-300"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -746,7 +746,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     key={item.id}
                     onClick={() => handleAddProfile(item.id)}
-                    className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${item.cls}`}
+                    className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${item.cls}`}
                   >
                     <Plus className="h-3 w-3" />
                     <span>{item.label}</span>
@@ -902,10 +902,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {/* Left: Accounts List */}
                 <div className="flex flex-col rounded-xl bg-[var(--bg-card)] p-2.5 lg:col-span-5">
                   <div className="mb-1.5 flex items-center justify-between px-1">
-                    <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                       Danh sách hồ sơ ({enabledCount}/{ai.profiles.length} bật)
                     </span>
-                    <span className="text-[10px] text-[var(--text-muted)]">
+                    <span className="text-[11px] text-[var(--text-muted)]">
                       Bật để xoay vòng
                     </span>
                   </div>

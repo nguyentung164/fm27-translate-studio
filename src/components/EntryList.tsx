@@ -12,7 +12,7 @@ import { api } from "../lib/api";
 import type { EntryRowDto, FilterKind, SearchScope, TopicKind } from "../lib/types";
 import { TokenText } from "./TokenText";
 
-const ROW_HEIGHT = 60;
+const ROW_HEIGHT = 66;
 const PAGE_SIZE = 140;
 
 const TOPIC_LABELS: Record<TopicKind, string> = {
@@ -271,7 +271,7 @@ export const EntryList: React.FC<EntryListProps> = ({
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={SCOPE_PLACEHOLDERS[searchScope]}
-            className="h-8 w-full rounded-lg bg-[var(--bg-card)] pl-8 pr-20 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-shadow focus:shadow-[0_0_0_2px_rgba(16,185,129,0.28)] focus:outline-none"
+            className="h-8 w-full rounded-lg bg-[var(--bg-card)] pl-8 pr-20 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-shadow focus:shadow-[0_0_0_2px_rgba(16,185,129,0.28)] focus:outline-none"
           />
           <div className="absolute right-1 flex items-center gap-0.5">
             {search && (
@@ -315,7 +315,7 @@ export const EntryList: React.FC<EntryListProps> = ({
                 key={sc.id}
                 title={sc.tip}
                 onClick={() => handleScopeClick(sc.id)}
-                className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-medium transition ${
+                className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                   searchScope === sc.id
                     ? "bg-emerald-500/20 font-semibold text-emerald-300"
                     : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]"
@@ -326,7 +326,7 @@ export const EntryList: React.FC<EntryListProps> = ({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--text-muted)]">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
             {topic !== "all" && (
               <button
                 onClick={onClearTopic}
@@ -413,28 +413,28 @@ export const EntryList: React.FC<EntryListProps> = ({
                       />
 
                       <div className="flex items-center justify-between gap-1.5">
-                        <div className="flex min-w-0 items-center gap-1">
-                          <span className="tabular-nums shrink-0 rounded bg-slate-500/12 px-1 py-0.5 font-mono text-[9.5px] font-semibold leading-none text-[var(--text-muted)]">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="tabular-nums shrink-0 rounded bg-slate-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-[var(--text-muted)]">
                             #{row.key_id}
                           </span>
                           {row.modified && (
-                            <span className="shrink-0 rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-semibold leading-none text-emerald-300">
+                            <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-300">
                               ĐÃ SỬA
                             </span>
                           )}
                           {row.broken_token && (
-                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-rose-500/20 px-1 py-0.5 text-[9px] font-semibold leading-none text-rose-300">
+                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-rose-300">
                               <AlertTriangle className="h-2.5 w-2.5" />
                               LỖI BIẾN
                             </span>
                           )}
                           {!row.broken_token && row.untranslated && (
-                            <span className="shrink-0 rounded bg-amber-500/18 px-1 py-0.5 text-[9px] font-semibold leading-none text-amber-300">
+                            <span className="shrink-0 rounded bg-amber-500/18 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-300">
                               CHƯA DỊCH
                             </span>
                           )}
                           {row.comment && (
-                            <span className="truncate text-[10px] text-sky-400/80">
+                            <span className="truncate text-[11px] text-sky-400/80">
                               · {row.comment}
                             </span>
                           )}
@@ -459,7 +459,7 @@ export const EntryList: React.FC<EntryListProps> = ({
                         </button>
                       </div>
 
-                      <div className="mt-0.5 truncate text-[12px] font-medium leading-snug text-[var(--text-primary)]">
+                      <div className="mt-0.5 truncate text-[13px] font-medium leading-snug text-[var(--text-primary)]">
                         <TokenText
                           text={row.vietnamese}
                           compact
@@ -473,7 +473,7 @@ export const EntryList: React.FC<EntryListProps> = ({
                         />
                       </div>
 
-                      <div className="truncate text-[10.5px] leading-snug text-[var(--text-muted)]">
+                      <div className="truncate text-[11px] leading-snug text-[var(--text-muted)]">
                         {row.english ? (
                           <TokenText
                             text={row.english}

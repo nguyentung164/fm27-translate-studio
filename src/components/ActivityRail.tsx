@@ -132,7 +132,7 @@ export const ActivityRail: React.FC<ActivityRailProps> = ({
         return (
           <span
             aria-hidden="true"
-            className="tabular-nums pointer-events-none absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-violet-500 px-1 text-[9.5px] font-bold leading-none text-white shadow-[0_2px_8px_rgba(139,92,246,0.45)]"
+            className="tabular-nums pointer-events-none absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-violet-500 px-1 text-[10px] font-bold leading-none text-white shadow-[0_2px_8px_rgba(139,92,246,0.45)]"
           >
             {formatCompactBadge(batchDraftCount)}
           </span>
@@ -152,7 +152,7 @@ export const ActivityRail: React.FC<ActivityRailProps> = ({
       return (
         <span
           aria-hidden="true"
-          className="tabular-nums pointer-events-none absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-bold leading-none text-white shadow-[0_2px_8px_rgba(244,63,94,0.45)]"
+          className="tabular-nums pointer-events-none absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white shadow-[0_2px_8px_rgba(244,63,94,0.45)]"
         >
           {formatCompactBadge(brokenTokensCount)}
         </span>
@@ -195,7 +195,7 @@ export const ActivityRail: React.FC<ActivityRailProps> = ({
         >
           {item.icon}
           <span
-            className={`max-w-full truncate px-0.5 text-[9.5px] leading-tight tracking-tight ${
+            className={`max-w-full truncate px-0.5 text-[10px] leading-tight ${
               isActive ? "font-semibold" : "font-medium"
             }`}
           >

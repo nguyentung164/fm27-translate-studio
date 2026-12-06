@@ -654,7 +654,7 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
                     </div>
 
                     {/* English Source */}
-                    <div className="mb-1.5 rounded-lg bg-[var(--bg-input)]/75 px-2.5 py-1.5 text-[11.5px] leading-snug text-[var(--text-secondary)]">
+                    <div className="mb-1.5 rounded-lg bg-[var(--bg-input)]/75 px-2.5 py-1.5 text-xs leading-snug text-[var(--text-secondary)]">
                       <span className="mr-1.5 font-semibold uppercase tracking-wider text-[10px] text-[var(--text-muted)]">
                         EN
                       </span>
@@ -698,15 +698,15 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
                     )}
 
                     {/* Before VI */}
-                    <div className="mb-1.5 rounded-lg bg-rose-500/12 px-2.5 py-1.5 text-[11.5px] leading-snug text-[var(--text-primary)]">
-                      <span className="mr-1.5 inline-block rounded bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-rose-300">
+                    <div className="mb-1.5 rounded-lg bg-rose-500/12 px-2.5 py-1.5 text-xs leading-snug text-[var(--text-primary)]">
+                      <span className="mr-1.5 inline-block rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-rose-300">
                         Trước
                       </span>
                       <TokenText text={p.before_vi} compact />
                     </div>
 
                     {hasError && (
-                      <div className="mb-1.5 rounded-lg bg-rose-500/14 px-2.5 py-1 text-[11px] text-rose-300">
+                      <div className="mb-1.5 rounded-lg bg-rose-500/14 px-2.5 py-1 text-xs text-rose-300">
                         Chi tiết lỗi: {p.error}
                       </div>
                     )}
@@ -719,11 +719,11 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
                         disabled={applying}
                         onChange={(e) => handleEditAfter(p.index, e.target.value)}
                         placeholder="Nhập bản dịch đã sửa chuẩn thẻ biến..."
-                        className="studio-scroll min-h-[38px] w-full resize-y rounded-lg bg-[var(--bg-input)] px-2.5 py-1.5 text-xs leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(16,185,129,0.35)] focus:outline-none disabled:opacity-50"
+                        className="studio-scroll min-h-[40px] w-full resize-y rounded-lg bg-[var(--bg-input)] px-2.5 py-1.5 text-[13px] leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(16,185,129,0.35)] focus:outline-none disabled:opacity-50"
                       />
                       {editedValue.trim().length > 0 && (
-                        <div className="rounded-lg bg-emerald-500/12 px-2.5 py-1 text-[11.5px] leading-snug text-[var(--text-primary)]">
-                          <span className="mr-1.5 inline-block rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-300">
+                        <div className="rounded-lg bg-emerald-500/12 px-2.5 py-1 text-xs leading-snug text-[var(--text-primary)]">
+                          <span className="mr-1.5 inline-block rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
                             Xem trước
                           </span>
                           <TokenText text={editedValue} compact />

@@ -1117,10 +1117,10 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
             <Sparkles className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <h2 className="truncate text-[13px] font-semibold tracking-tight text-[var(--text-primary)]">
+            <h2 className="truncate text-sm font-semibold tracking-tight text-[var(--text-primary)]">
               Dịch hàng loạt Studio
             </h2>
-            <p className="truncate text-[10px] text-[var(--text-muted)]">
+            <p className="truncate text-[11px] text-[var(--text-muted)]">
               Đa luồng AI · Duyệt &amp; sửa trực tiếp
             </p>
           </div>
@@ -1130,16 +1130,16 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
         <div className="space-y-1.5 rounded-xl bg-[var(--bg-card)] p-2.5 shadow-[var(--card-shadow)]">
           <div className="flex items-start justify-between gap-1.5">
             <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-1 text-[10.5px] font-semibold text-[var(--text-secondary)]">
+              <div className="flex items-center gap-1 text-[11px] font-semibold text-[var(--text-secondary)]">
                 <Users className="h-3 w-3 shrink-0 text-emerald-400" />
                 <span>Pool tài khoản AI</span>
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                <span className="max-w-full truncate rounded-md bg-emerald-500/18 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                <span className="max-w-full truncate rounded-md bg-emerald-500/18 px-1.5 py-0.5 text-xs font-semibold text-emerald-300">
                   {activeProfile?.name ?? "Chưa chọn"}
                 </span>
                 {enabledProfiles.length > 1 && (
-                  <span className="rounded-md bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                  <span className="rounded-md bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
                     +{enabledProfiles.length - 1} dự phòng
                   </span>
                 )}
@@ -1149,14 +1149,14 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="flex shrink-0 items-center gap-1 rounded-lg bg-[var(--bg-elevated)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              className="flex shrink-0 items-center gap-1 rounded-lg bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             >
               <Settings className="h-3 w-3" />
               <span>Quản lý</span>
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
             <span
               className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium ${
                 ai?.auto_rotate
@@ -1184,7 +1184,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
         <div className="space-y-2.5 rounded-xl bg-[var(--bg-card)] p-2.5 text-xs shadow-[var(--card-shadow)]">
           {/* Scope Pills */}
           <div>
-            <div className="mb-1 text-[10.5px] font-semibold text-[var(--text-secondary)]">
+            <div className="mb-1 text-[11px] font-semibold text-[var(--text-secondary)]">
               Nhóm chuỗi cần dịch
             </div>
             <div className="flex flex-wrap gap-1">
@@ -1196,7 +1196,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                     type="button"
                     disabled={running}
                     onClick={() => setTargetFilter(opt.id)}
-                    className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+                    className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition disabled:opacity-50 ${
                       selected
                         ? "bg-emerald-500/18 text-emerald-300 shadow-[0_0_0_1.5px_rgba(16,185,129,0.32)]"
                         : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -1204,7 +1204,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                   >
                     <span>{opt.label}</span>
                     {opt.count !== undefined && (
-                      <span className="tabular-nums rounded bg-[var(--bg-input)]/80 px-1 py-0.5 text-[9.5px] leading-none text-[var(--text-secondary)]">
+                      <span className="tabular-nums rounded bg-[var(--bg-input)]/80 px-1 py-0.5 text-[10px] leading-none text-[var(--text-secondary)]">
                         {opt.count.toLocaleString("vi-VN")}
                       </span>
                     )}
@@ -1257,7 +1257,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
 
           {/* Count Limit */}
           <div>
-            <div className="mb-1 text-[10.5px] font-semibold text-[var(--text-secondary)]">
+            <div className="mb-1 text-[11px] font-semibold text-[var(--text-secondary)]">
               Số dòng tối đa
             </div>
             <div className="grid grid-cols-6 gap-1">
@@ -1274,7 +1274,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                   type="button"
                   disabled={running}
                   onClick={() => setLimit(opt.v)}
-                  className={`tabular-nums rounded-lg py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+                  className={`tabular-nums rounded-lg py-1 text-xs font-semibold transition disabled:opacity-50 ${
                     limit === opt.v
                       ? "bg-violet-500/20 text-violet-300 shadow-[0_0_0_1.5px_rgba(139,92,246,0.32)]"
                       : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -1288,7 +1288,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
 
           {/* Chunk Size */}
           <div>
-            <div className="mb-1 text-[10.5px] font-semibold text-[var(--text-secondary)]">
+            <div className="mb-1 text-[11px] font-semibold text-[var(--text-secondary)]">
               Gộp dòng / 1 lượt AI
             </div>
             <div className="grid grid-cols-4 gap-1">
@@ -1303,7 +1303,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                   type="button"
                   disabled={running}
                   onClick={() => setChunkSize(opt.v)}
-                  className={`tabular-nums rounded-lg py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+                  className={`tabular-nums rounded-lg py-1 text-xs font-semibold transition disabled:opacity-50 ${
                     chunkSize === opt.v
                       ? "bg-sky-500/20 text-sky-300 shadow-[0_0_0_1.5px_rgba(56,189,248,0.32)]"
                       : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -1318,11 +1318,11 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
           {/* Parallel Workers */}
           <div>
             <div className="mb-1 flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1 text-[10.5px] font-semibold text-[var(--text-secondary)]">
+              <span className="flex items-center gap-1 text-[11px] font-semibold text-[var(--text-secondary)]">
                 <Cpu className="h-3 w-3 text-emerald-400" />
                 <span>Luồng song song</span>
               </span>
-              <span className="text-[10px] text-[var(--text-muted)]">
+              <span className="text-[11px] text-[var(--text-muted)]">
                 {enabledProfiles.length} acc bật
               </span>
             </div>
@@ -1432,7 +1432,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
               type="button"
               onClick={handleStart}
               disabled={!stats?.loaded || retryingAll}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-3.5 py-2.5 text-[12.5px] font-semibold text-white shadow-[0_8px_20px_-6px_rgba(139,92,246,0.55)] transition hover:bg-violet-400 disabled:opacity-40"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-3.5 py-2.5 text-[13px] font-semibold text-white shadow-[0_8px_20px_-6px_rgba(139,92,246,0.55)] transition hover:bg-violet-400 disabled:opacity-40"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
               <span>Bắt đầu dịch hàng loạt</span>
@@ -1662,7 +1662,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                     key={tab.id}
                     type="button"
                     onClick={() => setReviewTab(tab.id)}
-                    className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px] font-medium transition ${
+                    className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                       isSelected
                         ? "bg-[var(--bg-active)] font-semibold text-emerald-300 shadow-[0_0_0_1px_rgba(16,185,129,0.22)]"
                         : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -1670,7 +1670,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                   >
                     <span>{tab.label}</span>
                     <span
-                      className={`tabular-nums rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
+                      className={`tabular-nums rounded px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
                         tab.id === "review" && tab.count > 0
                           ? "bg-rose-500/18 text-rose-300"
                           : tab.id === "edited" && tab.count > 0
@@ -1700,7 +1700,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                 onClick={handleApplySelected}
                 disabled={selectedCount === 0 || applying || running || retryingAll}
                 title="Đưa các bản dịch đã chọn vào không gian làm việc (có thể hoàn tác Ctrl+Z, sau đó bấm Lưu .ltc để ghi ra file game)"
-                className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-[12px] font-semibold text-slate-950 shadow-[0_4px_16px_-4px_rgba(16,185,129,0.5)] transition hover:bg-emerald-400 disabled:opacity-40 disabled:shadow-none"
+                className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-[13px] font-semibold text-slate-950 shadow-[0_4px_16px_-4px_rgba(16,185,129,0.5)] transition hover:bg-emerald-400 disabled:opacity-40 disabled:shadow-none"
               >
                 {applying ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1750,7 +1750,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm #KeyID, EN, VI trong bảng nháp..."
-                className="w-full rounded-lg bg-[var(--bg-input)] py-1 pl-8 pr-7 text-[11.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:shadow-[0_0_0_2px_rgba(16,185,129,0.4)]"
+                className="w-full rounded-lg bg-[var(--bg-input)] py-1 pl-8 pr-7 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:shadow-[0_0_0_2px_rgba(16,185,129,0.4)]"
               />
               {searchQuery && (
                 <button
@@ -1771,7 +1771,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                   type="button"
                   onClick={() => setDenseMode(false)}
                   title="Chế độ thẻ gọn (hiển thị đầy đủ ngữ cảnh & thông tin luồng)"
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium transition ${
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                     !denseMode
                       ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-sm"
                       : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -1784,7 +1784,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                   type="button"
                   onClick={() => setDenseMode(true)}
                   title="Chế độ bảng siêu gọn (xem & sửa nhiều dòng nhất trên 1 màn hình)"
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium transition ${
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                     denseMode
                       ? "bg-emerald-500/20 text-emerald-300 shadow-sm"
                       : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -1801,7 +1801,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                   onClick={() => {
                     retryAllCancelRef.current = true;
                   }}
-                  className="flex items-center gap-1 rounded-lg bg-amber-500/20 px-2 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/30"
+                  className="flex items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/30"
                 >
                   <Loader2 className="h-3 w-3 animate-spin" />
                   <span>
@@ -1816,7 +1816,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                     disabled={running || applying}
                     onClick={() => void handleRetryAllIssues()}
                     title="Tự động gọi AI dịch lại lần lượt toàn bộ các dòng lỗi AI hoặc lỗi thẻ biến"
-                    className="flex items-center gap-1 rounded-lg bg-violet-500/18 px-2 py-1 text-[11px] font-semibold text-violet-300 transition hover:bg-violet-500/28 disabled:opacity-40"
+                    className="flex items-center gap-1 rounded-lg bg-violet-500/18 px-2.5 py-1 text-xs font-semibold text-violet-300 transition hover:bg-violet-500/28 disabled:opacity-40"
                   >
                     <RefreshCw className="h-3 w-3" />
                     <span>Dịch lại {reviewCount} lỗi</span>
@@ -1828,7 +1828,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                 type="button"
                 disabled={draftItems.length === 0 || running || applying || retryingAll}
                 onClick={handleSelectQaPassed}
-                className="rounded-lg bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-emerald-300 transition hover:bg-[var(--bg-hover)] disabled:opacity-40"
+                className="rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-emerald-300 transition hover:bg-[var(--bg-hover)] disabled:opacity-40"
               >
                 Đạt QA
               </button>
@@ -1836,7 +1836,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                 type="button"
                 disabled={draftItems.length === 0 || running || applying || retryingAll}
                 onClick={handleSelectAll}
-                className="rounded-lg bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                className="rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
               >
                 Tất cả
               </button>
@@ -1844,7 +1844,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                 type="button"
                 disabled={selectedCount === 0 || running || applying || retryingAll}
                 onClick={handleClearSelection}
-                className="rounded-lg bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                className="rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
               >
                 Bỏ chọn
               </button>
@@ -1852,7 +1852,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                 type="button"
                 disabled={draftItems.length === 0 || running || applying || retryingAll}
                 onClick={handleClearDrafts}
-                className="flex items-center gap-1 rounded-lg bg-rose-500/12 px-2 py-1 text-[11px] font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
+                className="flex items-center gap-1 rounded-lg bg-rose-500/12 px-2.5 py-1 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
               >
                 <Trash2 className="h-3 w-3" />
                 <span>Xóa nháp</span>
@@ -2093,7 +2093,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
 
                       {/* English + Missing Tokens */}
                       <div className="min-w-0 space-y-1">
-                        <div className="break-words text-[12px] leading-snug text-[var(--text-secondary)]">
+                        <div className="break-words text-[13px] leading-snug text-[var(--text-secondary)]">
                           <TokenText
                             text={item.english}
                             compact
@@ -2112,7 +2112,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                                   insertTokenIntoRow(item.index, tok)
                                 }
                                 title={`Chèn nhanh ${tok}`}
-                                className="rounded bg-rose-500/16 px-1.5 py-0.5 font-mono text-[10px] font-medium text-rose-300 transition hover:bg-rose-500/26"
+                                className="rounded bg-rose-500/16 px-1.5 py-0.5 font-mono text-[11px] font-medium text-rose-300 transition hover:bg-rose-500/26"
                               >
                                 + {tok}
                               </button>
@@ -2120,7 +2120,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                           </div>
                         )}
                         {item.error && (
-                          <div className="truncate text-[10.5px] text-rose-300" title={item.error}>
+                          <div className="truncate text-[11px] text-rose-300" title={item.error}>
                             {item.error}
                           </div>
                         )}
@@ -2145,7 +2145,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                           }
                           onKeyDown={(e) => handleRowKeyDown(e, item.index)}
                           placeholder="Nhập bản dịch (Ctrl+Enter xuống câu kế)..."
-                          className={`studio-scroll min-h-[36px] w-full resize-y rounded-lg bg-[var(--bg-input)] px-2.5 py-1.5 text-[12.5px] leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition disabled:opacity-55 ${
+                          className={`studio-scroll min-h-[38px] w-full resize-y rounded-lg bg-[var(--bg-input)] px-2.5 py-1.5 text-[13px] leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition disabled:opacity-55 ${
                             !item.qa_passed && !item.error
                               ? "shadow-[0_0_0_1.5px_rgba(244,63,94,0.35)] focus:shadow-[0_0_0_2px_rgba(244,63,94,0.55)]"
                               : "focus:shadow-[0_0_0_2px_rgba(16,185,129,0.45)]"
@@ -2230,7 +2230,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                           type="button"
                           onClick={() => onJumpToEditor(item.index)}
                           title="Mở dòng này trong trình biên tập"
-                          className="inline-flex items-center gap-0.5 rounded-md bg-sky-500/14 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-sky-300 transition hover:bg-sky-500/24"
+                          className="inline-flex items-center gap-0.5 rounded-md bg-sky-500/14 px-2 py-0.5 font-mono text-xs font-semibold text-sky-300 transition hover:bg-sky-500/24"
                         >
                           <span>#{item.key_id}</span>
                           <ArrowUpRight className="h-3 w-3" />
@@ -2238,38 +2238,38 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
 
                         {/* QA / Error Status Badge */}
                         {item.error ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/16 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-300">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/16 px-2 py-0.5 text-[11px] font-semibold text-rose-300">
                             <AlertTriangle className="h-3 w-3" />
                             <span>Lỗi AI</span>
                           </span>
                         ) : item.qa_passed ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/16 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-300">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/16 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
                             <ShieldCheck className="h-3 w-3" />
                             <span>Chuẩn biến</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/16 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-300">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/16 px-2 py-0.5 text-[11px] font-semibold text-rose-300">
                             <ShieldAlert className="h-3 w-3" />
                             <span>Lỗi biến</span>
                           </span>
                         )}
 
                         {item.applied && (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/14 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                            <CheckCircle2 className="h-2.5 w-2.5" />
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/14 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
+                            <CheckCircle2 className="h-3 w-3" />
                             <span>Đã áp dụng</span>
                           </span>
                         )}
 
                         {isEdited && (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/16 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                            <Edit3 className="h-2.5 w-2.5" />
+                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/16 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                            <Edit3 className="h-3 w-3" />
                             <span>Đã sửa tay</span>
                           </span>
                         )}
 
                         {(item.worker_id > 0 || item.profile_name) && (
-                          <span className="rounded-md bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                          <span className="rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
                             {item.worker_id > 0 ? `#${item.worker_id}` : ""}
                             {item.worker_id > 0 && item.profile_name ? " · " : ""}
                             {item.profile_name}
@@ -2279,9 +2279,9 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
 
                       {/* Row Actions + Compact Char Count */}
                       <div className="flex items-center gap-1.5">
-                        <span className="tabular-nums hidden items-center gap-1 text-[10px] text-[var(--text-muted)] sm:inline-flex">
+                        <span className="tabular-nums hidden items-center gap-1 text-[11px] text-[var(--text-muted)] sm:inline-flex">
                           {item.checkingQa && (
-                            <Loader2 className="h-2.5 w-2.5 animate-spin text-sky-300" />
+                            <Loader2 className="h-3 w-3 animate-spin text-sky-300" />
                           )}
                           <span>{item.current_vi.length} ký tự</span>
                         </span>
@@ -2291,7 +2291,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                             disabled={item.retrying || applying}
                             onClick={() => handleRevertToAi(item.index)}
                             title="Khôi phục lại bản dịch gốc của AI"
-                            className="inline-flex items-center gap-1 rounded-md bg-amber-500/14 px-2 py-0.5 text-[10.5px] font-medium text-amber-300 transition hover:bg-amber-500/22 disabled:opacity-40"
+                            className="inline-flex items-center gap-1 rounded-md bg-amber-500/14 px-2 py-0.5 text-[11px] font-medium text-amber-300 transition hover:bg-amber-500/22 disabled:opacity-40"
                           >
                             <RotateCcw className="h-3 w-3" />
                             <span>Hoàn AI</span>
@@ -2302,7 +2302,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                           disabled={item.retrying || running || applying || retryingAll}
                           onClick={() => handleRetryRow(item.index)}
                           title="Yêu cầu AI dịch lại riêng dòng này"
-                          className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                          className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
                         >
                           <RefreshCw
                             className={`h-3 w-3 ${
@@ -2319,7 +2319,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                       {/* Left: English Original + Context + Token Quick-Insert */}
                       <div className="flex flex-col justify-between space-y-1.5 rounded-lg bg-[var(--bg-input)] p-2.5">
                         <div className="space-y-1.5">
-                          <div className="break-words text-[12.5px] leading-snug text-[var(--text-primary)]">
+                          <div className="break-words text-[13px] leading-relaxed text-[var(--text-primary)]">
                             <TokenText
                               text={item.english}
                               compact
@@ -2330,7 +2330,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                           </div>
 
                           {item.comment.trim() && (
-                            <div className="flex items-start gap-1.5 rounded-md bg-[var(--bg-elevated)]/60 px-2 py-1 text-[10.5px] text-[var(--text-muted)]">
+                            <div className="flex items-start gap-1.5 rounded-md bg-[var(--bg-elevated)]/60 px-2 py-1 text-[11px] text-[var(--text-muted)]">
                               <MessageSquare className="mt-0.5 h-3 w-3 shrink-0 text-sky-400" />
                               <span className="break-words">{item.comment}</span>
                             </div>
@@ -2339,7 +2339,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                           {/* Missing token quick-insert chips */}
                           {item.missing_tokens.length > 0 && (
                             <div className="flex flex-wrap items-center gap-1">
-                              <span className="text-[10px] font-semibold text-rose-300">
+                              <span className="text-[11px] font-semibold text-rose-300">
                                 Thiếu:
                               </span>
                               {item.missing_tokens.map((tok, idx) => (
@@ -2350,7 +2350,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                                     insertTokenIntoRow(item.index, tok)
                                   }
                                   title={`Chèn nhanh ${tok} vào bản dịch`}
-                                  className="rounded bg-rose-500/16 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-rose-300 transition hover:bg-rose-500/26"
+                                  className="rounded bg-rose-500/16 px-1.5 py-0.5 font-mono text-[11px] font-medium text-rose-300 transition hover:bg-rose-500/26"
                                 >
                                   + {tok}
                                 </button>
@@ -2361,13 +2361,13 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                           {/* Extra token warning chips */}
                           {item.extra_tokens.length > 0 && (
                             <div className="flex flex-wrap items-center gap-1">
-                              <span className="text-[10px] font-semibold text-amber-300">
+                              <span className="text-[11px] font-semibold text-amber-300">
                                 Thừa:
                               </span>
                               {item.extra_tokens.map((tok, idx) => (
                                 <span
                                   key={`${tok}-${idx}`}
-                                  className="rounded bg-amber-500/16 px-1.5 py-0.5 font-mono text-[10.5px] text-amber-300"
+                                  className="rounded bg-amber-500/16 px-1.5 py-0.5 font-mono text-[11px] text-amber-300"
                                 >
                                   {tok}
                                 </span>
@@ -2376,14 +2376,14 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                           )}
 
                           {item.syntax_errors.length > 0 && (
-                            <div className="rounded bg-rose-500/12 px-2 py-1 text-[10.5px] text-rose-300">
+                            <div className="rounded bg-rose-500/12 px-2 py-1 text-[11px] text-rose-300">
                               Lỗi cú pháp: {item.syntax_errors.join(" · ")}
                             </div>
                           )}
                         </div>
 
                         {hasBeforeVi && (
-                          <div className="rounded bg-[var(--bg-surface)]/80 px-2 py-1 text-[11px] text-[var(--text-muted)]">
+                          <div className="rounded bg-[var(--bg-surface)]/80 px-2 py-1 text-xs text-[var(--text-muted)]">
                             <span className="mr-1 font-semibold text-[var(--text-secondary)]">
                               Cũ:
                             </span>
@@ -2395,8 +2395,8 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                       {/* Right: Editable Vietnamese Translation */}
                       <div className="flex flex-col space-y-1">
                         {item.error && (
-                          <div className="flex items-start gap-1.5 rounded-lg bg-rose-500/14 px-2.5 py-1.5 text-[11px] leading-snug text-rose-300">
-                            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                          <div className="flex items-start gap-1.5 rounded-lg bg-rose-500/14 px-2.5 py-1.5 text-xs leading-snug text-rose-300">
+                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                             <span className="break-words">{item.error}</span>
                           </div>
                         )}
@@ -2418,7 +2418,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                           }
                           onKeyDown={(e) => handleRowKeyDown(e, item.index)}
                           placeholder="Nhập hoặc chỉnh sửa bản dịch (Ctrl+Enter duyệt & xuống câu kế)..."
-                          className={`studio-scroll min-h-[54px] w-full flex-1 resize-y rounded-lg bg-[var(--bg-input)] px-2.5 py-2 text-[12.5px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition disabled:opacity-55 ${
+                          className={`studio-scroll min-h-[58px] w-full flex-1 resize-y rounded-lg bg-[var(--bg-input)] px-3 py-2 text-[14px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition disabled:opacity-55 ${
                             !item.qa_passed && !item.error
                               ? "shadow-[0_0_0_1.5px_rgba(244,63,94,0.35)] focus:shadow-[0_0_0_2px_rgba(244,63,94,0.55)]"
                               : "focus:shadow-[0_0_0_2px_rgba(16,185,129,0.45)]"

@@ -243,10 +243,10 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
               <BookOpen className="h-3.5 w-3.5" />
             </div>
             <div>
-              <h3 className="text-[13px] font-semibold leading-tight text-[var(--text-primary)]">
+              <h3 className="text-sm font-semibold leading-tight text-[var(--text-primary)]">
                 Từ điển thuật ngữ Football Manager ({terms.length} mục)
               </h3>
-              <p className="text-[10.5px] text-[var(--text-muted)]">
+              <p className="text-[11px] text-[var(--text-muted)]">
                 Tự động nhận diện, gợi ý chèn nhanh khi biên tập và tiêm vào prompt AI khi dịch hàng loạt
               </p>
             </div>
@@ -506,7 +506,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
                 return (
                   <div
                     key={`${t.en}-${originalIndex}`}
-                    className={`group grid items-center gap-3 rounded-lg bg-[var(--bg-card)] text-xs transition hover:bg-[var(--bg-elevated)] ${
+                    className={`group grid items-center gap-3 rounded-lg bg-[var(--bg-card)] text-[13px] transition hover:bg-[var(--bg-elevated)] ${
                       asPage
                         ? "grid-cols-[minmax(170px,1fr)_minmax(210px,1.35fr)_132px_76px] px-3.5 py-1.5"
                         : "grid-cols-[1fr_1fr_96px_64px] px-3 py-1.5"

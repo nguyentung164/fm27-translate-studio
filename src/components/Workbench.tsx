@@ -545,8 +545,8 @@ export const Workbench: React.FC<WorkbenchProps> = ({
         {detail.comment && (
           <div className="animate-fade-slide flex items-center gap-2 rounded-xl bg-sky-500/10 px-3 py-2">
             <Info className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-            <div className="min-w-0 text-[12px] leading-snug text-[var(--text-primary)]">
-              <span className="mr-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-400">
+            <div className="min-w-0 text-[13px] leading-snug text-[var(--text-primary)]">
+              <span className="mr-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-400">
                 Ngữ cảnh FM27:
               </span>
               <span>{detail.comment}</span>
@@ -593,7 +593,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                 e.preventDefault();
               }
             }}
-            className="min-h-[30px] whitespace-pre-wrap text-[13.5px] leading-relaxed text-[var(--text-primary)]"
+            className="min-h-[30px] whitespace-pre-wrap text-[14px] leading-relaxed text-[var(--text-primary)]"
           >
             {detail.english ? (
               <TokenText text={detail.english} onTokenClick={insertAtCursor} />
@@ -605,8 +605,8 @@ export const Workbench: React.FC<WorkbenchProps> = ({
           </div>
 
           {enTokens.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-1 rounded-lg bg-[var(--bg-input)]/70 px-2 py-1.5">
-              <span className="px-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg bg-[var(--bg-input)]/70 px-2 py-1.5">
+              <span className="px-0.5 text-[11px] font-medium text-[var(--text-muted)]">
                 Chèn nhanh:
               </span>
               {enTokens.map((tok) => (
@@ -614,7 +614,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                   key={tok}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertAtCursor(tok)}
-                  className="rounded bg-sky-500/14 px-1.5 py-0.5 font-mono text-[10.5px] text-sky-300 transition hover:bg-sky-500/26"
+                  className="rounded bg-sky-500/14 px-2 py-0.5 font-mono text-[11px] text-sky-300 transition hover:bg-sky-500/26"
                 >
                   + {tok}
                 </button>
@@ -711,7 +711,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
             }}
             rows={Math.min(7, Math.max(2, Math.ceil(draft.length / 76) + (draft.split("\n").length - 1)))}
             placeholder="Nhập bản dịch tiếng Việt tại đây..."
-            className="studio-scroll w-full resize-y rounded-xl bg-[var(--bg-input)] p-2.5 text-[14px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+            className="studio-scroll w-full resize-y rounded-xl bg-[var(--bg-input)] p-2.5 text-[15px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
 
           {/* Real-Time QA Feedback Strip */}
@@ -1009,7 +1009,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
           <div className="mb-2 flex items-center gap-1 rounded-lg bg-[var(--bg-input)] p-1">
             <button
               onClick={() => setAssistTab("glossary")}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] font-medium transition ${
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition ${
                 assistTab === "glossary"
                   ? "bg-emerald-500/18 text-emerald-300"
                   : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -1024,7 +1024,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
 
             <button
               onClick={() => setAssistTab("tm")}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] font-medium transition ${
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition ${
                 assistTab === "tm"
                   ? "bg-sky-500/18 text-sky-300"
                   : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -1039,7 +1039,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
 
             <button
               onClick={() => setAssistTab("diff")}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] font-medium transition ${
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition ${
                 assistTab === "diff"
                   ? "bg-amber-500/18 text-amber-300"
                   : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
