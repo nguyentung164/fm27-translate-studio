@@ -250,6 +250,26 @@ for (const cmd of registered) {
   }
 }
 
+// 5. Verify Tauri 2 Window capabilities when onCloseRequested / destroy() are used
+const capPath = path.join(ROOT, "src-tauri", "capabilities", "default.json");
+if (fs.existsSync(capPath)) {
+  const cap = JSON.parse(fs.readFileSync(capPath, "utf8"));
+  const perms = new Set(cap.permissions || []);
+  const allSrc = walkFiles(SRC_DIR)
+    .map((f) => fs.readFileSync(f, "utf8"))
+    .join("\n");
+  if ((allSrc.includes("onCloseRequested(") || allSrc.includes(".destroy(")) && !perms.has("core:window:allow-destroy")) {
+    errors.push(
+      'Frontend uses onCloseRequested() or window.destroy(), but "core:window:allow-destroy" is missing from src-tauri/capabilities/default.json!'
+    );
+  }
+  if (allSrc.includes(".close()") && !perms.has("core:window:allow-close")) {
+    errors.push(
+      'Frontend uses window.close(), but "core:window:allow-close" is missing from src-tauri/capabilities/default.json!'
+    );
+  }
+}
+
 console.log(
   `IPC Contract Check: ${commands.size} Rust commands, ${registered.size} registered, ${apiCalls.length} frontend calls.`
 );

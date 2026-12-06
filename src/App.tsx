@@ -723,6 +723,21 @@ export default function App() {
     [notify]
   );
 
+  const forceCloseWindow = useCallback(async () => {
+    forceClosingRef.current = true;
+    try {
+      await getCurrentWindow().destroy();
+      return;
+    } catch {
+      // fallback to close() if destroy is unavailable (e.g. outside Tauri)
+    }
+    try {
+      await getCurrentWindow().close();
+    } catch {
+      window.close();
+    }
+  }, []);
+
   const handleRequestClose = useCallback(async () => {
     try {
       await flushDraftRef.current();
@@ -753,14 +768,9 @@ export default function App() {
       }
       setCloseConfirmOpen(true);
     } else {
-      forceClosingRef.current = true;
-      try {
-        await getCurrentWindow().close();
-      } catch {
-        window.close();
-      }
+      await forceCloseWindow();
     }
-  }, [stats, batchStatus.running, batchStatus.draftCount, recoveryPrompt]);
+  }, [stats, batchStatus.running, batchStatus.draftCount, recoveryPrompt, forceCloseWindow]);
 
   // Debounced autosave crash-recovery snapshot whenever edits or unapplied AI drafts change
   useEffect(() => {
@@ -1984,12 +1994,7 @@ export default function App() {
                       // ignore
                     }
                   }
-                  forceClosingRef.current = true;
-                  try {
-                    await getCurrentWindow().close();
-                  } catch {
-                    window.close();
-                  }
+                  await forceCloseWindow();
                 }}
                 className="rounded-xl bg-rose-500/18 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/28"
               >
@@ -2006,12 +2011,7 @@ export default function App() {
                       }
                     }
                     await handleSaveLtc();
-                    forceClosingRef.current = true;
-                    try {
-                      await getCurrentWindow().close();
-                    } catch {
-                      window.close();
-                    }
+                    await forceCloseWindow();
                   }}
                   className="rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
                 >

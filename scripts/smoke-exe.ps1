@@ -17,6 +17,7 @@ public class SmokeWin32 {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 
   public static IntPtr FindMainWindow(int pid) {
@@ -116,12 +117,20 @@ try {
     throw "Standalone .exe did not render FM27 Studio UI (0 emerald accent pixels detected — check if built via 'tauri build --no-bundle' instead of raw cargo!)"
   }
 
-  Write-Host "SMOKE_EXE_PASS: $resolvedExe booted cleanly in isolated APPDATA ($w x $h, $($distinctColors.Count) colors, $emeraldHits studio accent hits)"
+  # Verify graceful close works via real WM_CLOSE on the visible Tauri window -> onCloseRequested -> allow-destroy!
+  $sentClose = [SmokeWin32]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+  if (-not $sentClose) {
+    throw "PostMessage(WM_CLOSE) returned false on main window $hwnd"
+  }
+  $exitedGracefully = $proc.WaitForExit(5000)
+  if (-not $exitedGracefully) {
+    throw "Window refused to close gracefully on WM_CLOSE! Check core:window:allow-destroy permission & onCloseRequested handler."
+  }
+
+  Write-Host "SMOKE_EXE_PASS: $resolvedExe booted cleanly in isolated APPDATA ($w x $h, $($distinctColors.Count) colors, $emeraldHits studio accent hits) and closed gracefully via WM_CLOSE!"
 } finally {
   if ($proc -and -not $proc.HasExited) {
-    $proc.CloseMainWindow() | Out-Null
-    Start-Sleep -Milliseconds 900
-    if (-not $proc.HasExited) { $proc.Kill() }
+    $proc.Kill()
   }
   Start-Sleep -Milliseconds 300
   Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $sandboxRoot
