@@ -268,23 +268,23 @@ export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
 
   const content = (
     <>
-        {/* Header */}
-        <div className="flex items-center justify-between bg-[var(--bg-card)]/65 px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500/16 text-sky-300">
-              <GitMerge className="h-4 w-4" />
+        {/* Header (hidden in Page Mode because MaintenanceStudioPage provides the unified header) */}
+        {!asPage && (
+          <div className="flex items-center justify-between bg-[var(--bg-card)]/65 px-5 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500/16 text-sky-300">
+                <GitMerge className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Cập nhật Patch FM27 &amp; Gộp 3 chiều
+                </h3>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Đồng bộ file tiếng Anh bản cập nhật mới và tự động hợp nhất bản Việt hóa cộng đồng mà không mất công sức bạn đã dịch
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                Cập nhật Patch FM27 &amp; Gộp 3 chiều
-              </h3>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Đồng bộ file tiếng Anh bản cập nhật mới và tự động hợp nhất bản Việt hóa cộng đồng mà không mất công sức bạn đã dịch
-              </p>
-            </div>
-          </div>
 
-          {!asPage && (
             <button
               onClick={onClose}
               disabled={analyzing || applying}
@@ -292,8 +292,8 @@ export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
             >
               <X className="h-4 w-4" />
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Body */}
         {!analysis ? (

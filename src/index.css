@@ -183,3 +183,9 @@ html.light
 html.light .text-yellow-300:not(.fm-dark-surface):not(.fm-dark-surface *) {
   color: #a16207;
 }
+html.light
+  :is(.text-slate-300, .text-slate-200):not(.fm-dark-surface):not(
+    .fm-dark-surface *
+  ) {
+  color: #334155;
+}

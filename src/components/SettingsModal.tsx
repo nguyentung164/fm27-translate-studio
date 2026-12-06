@@ -116,7 +116,7 @@ const PROVIDER_META: Record<
   google: {
     short: "Google Free",
     label: "Google Translate Miễn phí",
-    badgeCls: "bg-slate-500/20 text-slate-300",
+    badgeCls: "bg-slate-500/18 text-[var(--text-secondary)]",
     isCli: false,
     isApi: false,
     defaultModel: "",

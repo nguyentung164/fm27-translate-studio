@@ -303,23 +303,23 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
 
   const content = (
     <>
-        {/* Header */}
-        <div className="flex items-center justify-between bg-[var(--bg-card)]/65 px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-500/16 text-rose-300">
-              <Wrench className="h-4 w-4" />
+        {/* Header (hidden in Page Mode because QaStudioPage provides the unified header) */}
+        {!asPage && (
+          <div className="flex items-center justify-between bg-[var(--bg-card)]/65 px-5 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-500/16 text-rose-300">
+                <Wrench className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                  AI tự động vá lỗi thẻ biến [%...]
+                </h3>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Quét các dòng thiếu / dư thẻ biến FM27, đối chiếu QA tự động và cho phép chỉnh sửa trước khi áp dụng
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                AI tự động vá lỗi thẻ biến [%...]
-              </h3>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Quét các dòng thiếu / dư thẻ biến FM27, đối chiếu QA tự động và cho phép chỉnh sửa trước khi áp dụng
-              </p>
-            </div>
-          </div>
 
-          {!asPage && (
             <button
               onClick={onClose}
               disabled={scanning || applying}
@@ -327,8 +327,8 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
             >
               <X className="h-4 w-4" />
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Controls Bar */}
         <div className="space-y-3 bg-[var(--bg-card)]/35 px-5 py-3.5">

@@ -776,14 +776,21 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-[var(--text-muted)]">
                 <span className="inline-flex items-center gap-1.5 text-emerald-400/90">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  {detail.qa.has_tokens
-                    ? "Toàn bộ thẻ biến [%...] khớp hoàn toàn với bản gốc."
-                    : "Chuỗi văn bản sạch, sẵn sàng đóng gói .ltc."}
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {detail.qa.has_tokens
+                      ? "Thẻ biến [%...] khớp hoàn toàn."
+                      : "Văn bản sạch, sẵn sàng đóng gói."}
+                  </span>
                 </span>
-                <span>Nhấn Ctrl+Enter để lưu nhanh &amp; qua dòng kế</span>
+                <span className="inline-flex shrink-0 items-center gap-1">
+                  <kbd className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                    Ctrl+↵
+                  </kbd>
+                  <span>lưu &amp; dòng kế</span>
+                </span>
               </div>
             )}
           </div>

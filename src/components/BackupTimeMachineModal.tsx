@@ -191,39 +191,39 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
 
   const content = (
     <>
-        {/* Header */}
-        <div className="flex items-center justify-between bg-[var(--bg-card)]/65 px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/16 text-emerald-300">
-              <History className="h-4 w-4" />
+        {/* Header (hidden in Page Mode because MaintenanceStudioPage provides the unified header) */}
+        {!asPage && (
+          <div className="flex items-center justify-between bg-[var(--bg-card)]/65 px-5 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/16 text-emerald-300">
+                <History className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Cỗ máy thời gian sao lưu (.bak)
+                </h3>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  So sánh nhanh từng bản sao lưu tự động với trạng thái hiện tại và khôi phục an toàn bất cứ lúc nào
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                Cỗ máy thời gian sao lưu (.bak)
-              </h3>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                So sánh nhanh từng bản sao lưu tự động với trạng thái hiện tại và khôi phục an toàn bất cứ lúc nào
-              </p>
-            </div>
-          </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                void loadBackups().then(() => {
-                  setDiffRefreshTick((t) => t + 1);
-                });
-              }}
-              disabled={loadingList || restoring || Boolean(deletingPath)}
-              className="flex items-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${loadingList ? "animate-spin" : ""}`}
-              />
-              <span>Làm mới</span>
-            </button>
-            {!asPage && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void loadBackups().then(() => {
+                    setDiffRefreshTick((t) => t + 1);
+                  });
+                }}
+                disabled={loadingList || restoring || Boolean(deletingPath)}
+                className="flex items-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loadingList ? "animate-spin" : ""}`}
+                />
+                <span>Làm mới</span>
+              </button>
               <button
                 onClick={onClose}
                 disabled={restoring || Boolean(deletingPath)}
@@ -231,9 +231,9 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
               >
                 <X className="h-4 w-4" />
               </button>
-            )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Body */}
         {loadingList ? (
@@ -264,8 +264,28 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
           >
             {/* Left Snapshot List */}
             <div className="studio-scroll flex min-h-0 flex-col gap-1.5 overflow-y-auto rounded-2xl bg-[var(--bg-card)]/55 p-2">
-              <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Các điểm khôi phục ({backups.length})
+              <div className="flex items-center justify-between gap-2 px-2 py-1">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Các điểm khôi phục ({backups.length})
+                </span>
+                {asPage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void loadBackups().then(() => {
+                        setDiffRefreshTick((t) => t + 1);
+                      });
+                    }}
+                    disabled={loadingList || restoring || Boolean(deletingPath)}
+                    title="Quét lại danh sách bản sao lưu (.bak)"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-elevated)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${loadingList ? "animate-spin" : ""}`}
+                    />
+                    <span>Làm mới</span>
+                  </button>
+                )}
               </div>
 
               {backups.map((b, idx) => {

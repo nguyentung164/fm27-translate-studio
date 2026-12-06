@@ -100,9 +100,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     }
   };
 
-  const modified = stats?.modified ?? 0;
-  const pageBadge = activePage !== "editor" ? PAGE_BADGE_META[activePage] : null;
-  const isZenActive = zenMode && activePage === "editor";
+  const loaded = Boolean(stats?.loaded);
+  const modified = loaded ? (stats?.modified ?? 0) : 0;
+  const pageBadge =
+    loaded && activePage !== "editor" ? PAGE_BADGE_META[activePage] : null;
+  const isZenActive = loaded && zenMode && activePage === "editor";
 
   return (
     <header
@@ -136,9 +138,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         >
           <FolderOpen className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
           <span className="max-w-[190px] truncate font-medium text-[var(--text-primary)]">
-            {stats?.loaded ? basename(stats.ltc_path) : "Mở file .ltc..."}
+            {loaded ? basename(stats?.ltc_path ?? "") : "Mở file .ltc..."}
           </span>
-          {stats?.en_path && (
+          {loaded && stats?.en_path && (
             <span className="hidden rounded-md bg-sky-500/18 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300 xl:inline-flex">
               + EN Ref
             </span>
@@ -153,47 +155,51 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           </span>
         )}
 
-        {/* Undo / Redo */}
-        <div className="flex shrink-0 items-center rounded-lg bg-[var(--bg-elevated)] p-0.5">
-          <button
-            onClick={onUndo}
-            disabled={!stats?.can_undo}
-            title={
-              stats?.can_undo
-                ? `Hoàn tác: ${stats.undo_label} (Ctrl+Z)`
-                : "Không có thao tác để hoàn tác"
-            }
-            className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-25 disabled:hover:bg-transparent"
-          >
-            <Undo2 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            onClick={onRedo}
-            disabled={!stats?.can_redo}
-            title={
-              stats?.can_redo
-                ? `Làm lại: ${stats.redo_label} (Ctrl+Y)`
-                : "Không có thao tác để làm lại"
-            }
-            className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-25 disabled:hover:bg-transparent"
-          >
-            <Redo2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        {/* Undo / Redo — only when a workspace file is loaded */}
+        {loaded && (
+          <div className="flex shrink-0 items-center rounded-lg bg-[var(--bg-elevated)] p-0.5">
+            <button
+              onClick={onUndo}
+              disabled={!stats?.can_undo}
+              title={
+                stats?.can_undo
+                  ? `Hoàn tác: ${stats.undo_label} (Ctrl+Z)`
+                  : "Không có thao tác để hoàn tác"
+              }
+              className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-25 disabled:hover:bg-transparent"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              onClick={onRedo}
+              disabled={!stats?.can_redo}
+              title={
+                stats?.can_redo
+                  ? `Làm lại: ${stats.redo_label} (Ctrl+Y)`
+                  : "Không có thao tác để làm lại"
+              }
+              className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-25 disabled:hover:bg-transparent"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Right: Streamlined Studio Actions, Save CTA, Window Controls */}
       <div className="flex shrink-0 items-center gap-1">
-        <button
-          onClick={onOpenPalette}
-          title="Bảng lệnh nhanh (Ctrl+Shift+P)"
-          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-        >
-          <Command className="h-3.5 w-3.5 text-emerald-400" />
-          <span className="hidden lg:inline">Lệnh nhanh</span>
-        </button>
+        {loaded && (
+          <button
+            onClick={onOpenPalette}
+            title="Bảng lệnh nhanh (Ctrl+Shift+P)"
+            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            <Command className="h-3.5 w-3.5 text-emerald-400" />
+            <span className="hidden lg:inline">Lệnh nhanh</span>
+          </button>
+        )}
 
-        {stats?.loaded && (
+        {loaded && activePage === "editor" && (
           <button
             onClick={onToggleZenMode}
             title={
@@ -216,15 +222,16 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           </button>
         )}
 
-        <button
-          onClick={onOpenReplace}
-          disabled={!stats?.loaded}
-          title="Tìm & Thay thế hàng loạt (Ctrl+H)"
-          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-35"
-        >
-          <Replace className="h-3.5 w-3.5 text-sky-400" />
-          <span className="hidden lg:inline">Thay hàng loạt</span>
-        </button>
+        {loaded && (
+          <button
+            onClick={onOpenReplace}
+            title="Tìm & Thay thế hàng loạt (Ctrl+H)"
+            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            <Replace className="h-3.5 w-3.5 text-sky-400" />
+            <span className="hidden lg:inline">Thay hàng loạt</span>
+          </button>
+        )}
 
         <button
           onClick={onToggleTheme}
@@ -234,31 +241,33 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
         </button>
 
-        {/* Primary Save Button */}
-        <button
-          onClick={onSave}
-          disabled={!stats?.loaded || saving}
-          title="Đóng gói & Lưu file .ltc cho game (Ctrl+S)"
-          className={`ml-1.5 flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-all disabled:opacity-40 ${
-            modified > 0
-              ? "bg-emerald-500 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.4)] hover:bg-emerald-400"
-              : "bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-emerald-500/15"
-          }`}
-        >
-          {saving ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : modified > 0 ? (
-            <Save className="h-3.5 w-3.5" />
-          ) : (
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-          )}
-          <span>{saving ? "Đang lưu..." : "Lưu .ltc"}</span>
-          {modified > 0 && (
-            <span className="tabular-nums rounded-full bg-slate-950/20 px-1.5 py-0.5 text-[10px] font-bold">
-              +{modified}
-            </span>
-          )}
-        </button>
+        {/* Primary Save Button — only shown when a workspace file is loaded */}
+        {loaded && (
+          <button
+            onClick={onSave}
+            disabled={saving}
+            title="Đóng gói & Lưu file .ltc cho game (Ctrl+S)"
+            className={`ml-1.5 flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-all disabled:opacity-40 ${
+              modified > 0
+                ? "bg-emerald-500 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.4)] hover:bg-emerald-400"
+                : "bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-emerald-500/15"
+            }`}
+          >
+            {saving ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : modified > 0 ? (
+              <Save className="h-3.5 w-3.5" />
+            ) : (
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+            )}
+            <span>{saving ? "Đang lưu..." : "Lưu .ltc"}</span>
+            {modified > 0 && (
+              <span className="tabular-nums rounded-full bg-slate-950/20 px-1.5 py-0.5 text-[10px] font-bold">
+                +{modified}
+              </span>
+            )}
+          </button>
+        )}
 
         {/* Native Window Controls */}
         <div className="ml-2 flex shrink-0 items-center gap-0.5">

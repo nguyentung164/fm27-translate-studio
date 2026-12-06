@@ -7,6 +7,7 @@ import {
   CheckCheck,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Cpu,
   Edit3,
@@ -16,6 +17,7 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  Save,
   Search,
   Settings,
   ShieldAlert,
@@ -48,9 +50,11 @@ interface BatchStudioPageProps {
   activeTopic: TopicKind;
   stats: WorkspaceStats | null;
   ai: AiSettings | undefined;
+  savingLtc?: boolean;
   onRunningChange: (running: boolean, draftCount: number) => void;
   onOpenSettings: () => void;
   onApplied: (affected: number, nextStats: WorkspaceStats) => Promise<void>;
+  onSaveLtc?: () => void;
   onJumpToEditor: (index: number) => void;
   onNotify: (msg: string, tone?: "success" | "info" | "error") => void;
 }
@@ -209,15 +213,19 @@ function dtoToReviewRow(dto: BatchDraftItemDto, autoApplied: boolean): DraftRevi
   };
 }
 
+const REVIEW_PAGE_SIZE = 50;
+
 export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
   active,
   currentFilter,
   activeTopic,
   stats,
   ai,
+  savingLtc = false,
   onRunningChange,
   onOpenSettings,
   onApplied,
+  onSaveLtc,
   onJumpToEditor,
   onNotify,
 }) => {
@@ -246,10 +254,18 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
   const [draftItems, setDraftItems] = useState<DraftReviewRow[]>([]);
   const [reviewTab, setReviewTab] = useState<ReviewTab>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [reviewPage, setReviewPage] = useState<number>(1);
   const [lastRunAutoApplied, setLastRunAutoApplied] = useState<boolean>(false);
+  const [retryingAll, setRetryingAll] = useState<boolean>(false);
+  const [retryAllProgress, setRetryAllProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
 
   const hasManualConcurrencyRef = useRef<boolean>(false);
   const runAutoApplyRef = useRef<boolean>(false);
+  const retryAllCancelRef = useRef<boolean>(false);
+  const reviewScrollRef = useRef<HTMLDivElement | null>(null);
   const logContainerRef = useRef<HTMLDivElement | null>(null);
   const logSeqRef = useRef<number>(0);
   const qaTimersRef = useRef<Map<number, number>>(new Map());
@@ -428,11 +444,18 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
   }, []);
 
   // Derived counters for review workspace & parent notification
-  const { passedCount, reviewCount, editedCount, pendingUnappliedCount, selectedCount } =
-    useMemo(() => {
+  const {
+    passedCount,
+    reviewCount,
+    editedCount,
+    appliedCount,
+    pendingUnappliedCount,
+    selectedCount,
+  } = useMemo(() => {
       let passed = 0;
       let review = 0;
       let edited = 0;
+      let applied = 0;
       let pendingUnapplied = 0;
       let selected = 0;
 
@@ -441,8 +464,14 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
         if (isOk) passed++;
         else review++;
         if (item.current_vi !== item.ai_vi) edited++;
-        if (!item.applied) pendingUnapplied++;
-        if (item.selected && !item.applied && item.current_vi.trim().length > 0) {
+        if (item.applied) applied++;
+        else pendingUnapplied++;
+        if (
+          item.selected &&
+          !item.applied &&
+          !item.error &&
+          item.current_vi.trim().length > 0
+        ) {
           selected++;
         }
       }
@@ -451,14 +480,15 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
         passedCount: passed,
         reviewCount: review,
         editedCount: edited,
+        appliedCount: applied,
         pendingUnappliedCount: pendingUnapplied,
         selectedCount: selected,
       };
     }, [draftItems]);
 
   useEffect(() => {
-    onRunningChange(running, pendingUnappliedCount);
-  }, [running, pendingUnappliedCount, onRunningChange]);
+    onRunningChange(running || retryingAll, pendingUnappliedCount);
+  }, [running, retryingAll, pendingUnappliedCount, onRunningChange]);
 
   const visibleItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -485,6 +515,28 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
       return true;
     });
   }, [draftItems, reviewTab, searchQuery]);
+
+  const totalReviewPages = Math.max(
+    1,
+    Math.ceil(visibleItems.length / REVIEW_PAGE_SIZE)
+  );
+  const safeReviewPage = Math.min(reviewPage, totalReviewPages);
+  const pageStartIndex = (safeReviewPage - 1) * REVIEW_PAGE_SIZE;
+  const pagedItems = useMemo(
+    () =>
+      visibleItems.slice(pageStartIndex, pageStartIndex + REVIEW_PAGE_SIZE),
+    [visibleItems, pageStartIndex]
+  );
+
+  useEffect(() => {
+    setReviewPage(1);
+  }, [reviewTab, searchQuery]);
+
+  useEffect(() => {
+    if (reviewPage > totalReviewPages) {
+      setReviewPage(totalReviewPages);
+    }
+  }, [reviewPage, totalReviewPages]);
 
   // Debounced live QA checker per row
   const scheduleRowQaCheck = useCallback(
@@ -691,8 +743,126 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
     [running, applying, onNotify]
   );
 
+  const handleRetryAllIssues = useCallback(async () => {
+    if (running || applying || retryingAll) return;
+    const targets = draftItemsRef.current.filter(
+      (row) => !row.applied && (Boolean(row.error) || !row.qa_passed)
+    );
+    if (targets.length === 0) return;
+
+    retryAllCancelRef.current = false;
+    setRetryingAll(true);
+    setRetryAllProgress({ done: 0, total: targets.length });
+
+    let fixed = 0;
+    let done = 0;
+
+    for (const target of targets) {
+      if (retryAllCancelRef.current) break;
+
+      setDraftItems((prev) =>
+        prev.map((row) =>
+          row.index === target.index
+            ? { ...row, retrying: true, error: null }
+            : row
+        )
+      );
+
+      try {
+        const res = await api.aiTranslateEntry(target.index);
+        const qa = await api.checkQaText(target.english, res.translated);
+        const passed = isQaReportPassed(qa);
+        const hasText = res.translated.trim().length > 0;
+        if (passed && hasText) fixed++;
+
+        setDraftItems((prev) =>
+          prev.map((row) =>
+            row.index === target.index
+              ? {
+                  ...row,
+                  ai_vi: res.translated,
+                  current_vi: res.translated,
+                  profile_name: res.profile_name || row.profile_name,
+                  qa_passed: passed,
+                  missing_tokens: qa.missing_tokens,
+                  extra_tokens: qa.extra_tokens,
+                  syntax_errors: qa.syntax_errors,
+                  error: null,
+                  applied: false,
+                  selected: passed && hasText,
+                  retrying: false,
+                  checkingQa: false,
+                }
+              : row
+          )
+        );
+      } catch (err) {
+        const msg = String(err);
+        setDraftItems((prev) =>
+          prev.map((row) =>
+            row.index === target.index
+              ? { ...row, error: msg, retrying: false }
+              : row
+          )
+        );
+      }
+
+      done++;
+      setRetryAllProgress({ done, total: targets.length });
+    }
+
+    setRetryingAll(false);
+    setRetryAllProgress(null);
+
+    if (retryAllCancelRef.current) {
+      onNotify(
+        `Đã dừng dịch lại (${done}/${targets.length} dòng · ${fixed} dòng đạt QA).`,
+        "info"
+      );
+    } else {
+      onNotify(
+        `Đã dịch lại ${done} dòng lỗi — ${fixed}/${done} dòng đạt chuẩn biến QA.`,
+        fixed > 0 ? "success" : "info"
+      );
+    }
+  }, [running, applying, retryingAll, onNotify]);
+
+  const handleRowKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLTextAreaElement>, currentIndex: number) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key !== "Enter") return;
+      e.preventDefault();
+
+      const row = draftItemsRef.current.find((r) => r.index === currentIndex);
+      if (
+        row &&
+        !row.applied &&
+        !row.error &&
+        row.qa_passed &&
+        row.current_vi.trim().length > 0 &&
+        !row.selected
+      ) {
+        setDraftItems((prev) =>
+          prev.map((r) =>
+            r.index === currentIndex ? { ...r, selected: true } : r
+          )
+        );
+      }
+
+      const pos = pagedItems.findIndex((r) => r.index === currentIndex);
+      if (pos >= 0 && pos + 1 < pagedItems.length) {
+        const nextIdx = pagedItems[pos + 1].index;
+        const nextTa = textareaRefs.current.get(nextIdx);
+        if (nextTa) {
+          nextTa.focus();
+          nextTa.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }
+    },
+    [pagedItems]
+  );
+
   const handleStart = async () => {
-    if (running || !stats?.loaded) return;
+    if (running || retryingAll || !stats?.loaded) return;
     const autoApply = !reviewBeforeApply;
     runAutoApplyRef.current = autoApply;
 
@@ -719,7 +889,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
       if (autoApply) {
         await onApplied(res.affected, res.stats);
         onNotify(
-          `Đã dịch và áp dụng thẳng ${res.affected.toLocaleString("vi-VN")} dòng vào .ltc.`,
+          `Đã dịch và áp dụng thẳng ${res.affected.toLocaleString("vi-VN")} dòng vào bản dịch (nhấn Lưu .ltc để ghi ra file game).`,
           "success"
         );
       } else if (draftItemsRef.current.length === 0) {
@@ -729,7 +899,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
         );
       } else {
         onNotify(
-          "Hoàn tất tạo bản nháp AI — kiểm tra, chỉnh sửa rồi bấm Áp dụng vào .ltc.",
+          "Hoàn tất tạo bản nháp AI — kiểm tra, chỉnh sửa rồi bấm Áp dụng vào bản dịch.",
           "success"
         );
       }
@@ -857,7 +1027,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
 
       await onApplied(res.affected, res.stats);
       onNotify(
-        `Đã áp dụng ${res.affected.toLocaleString("vi-VN")} bản dịch vào .ltc (Ctrl+Z để hoàn tác).`,
+        `Đã áp dụng ${res.affected.toLocaleString("vi-VN")} bản dịch vào bộ nhớ làm việc (nhấn Lưu .ltc hoặc Ctrl+S để ghi ra file game; Ctrl+Z để hoàn tác).`,
         "success"
       );
     } catch (err) {
@@ -1217,10 +1387,10 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                 </span>
                 <div className="min-w-0">
                   <div className="text-[11.5px] font-semibold leading-tight">
-                    Áp dụng thẳng vào .ltc
+                    Áp dụng thẳng vào bản dịch
                   </div>
                   <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">
-                    Ghi trực tiếp khi xong · Vẫn xem &amp; sửa lại được
+                    Đưa vào vùng làm việc ngay khi xong · Vẫn xem &amp; sửa lại được
                   </div>
                 </div>
               </button>
@@ -1244,7 +1414,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
             <button
               type="button"
               onClick={handleStart}
-              disabled={!stats?.loaded}
+              disabled={!stats?.loaded || retryingAll}
               className="flex w-full items-center justify-center gap-2 rounded-2xl bg-violet-500 px-4 py-3 text-[13px] font-semibold text-white shadow-[0_8px_24px_-6px_rgba(139,92,246,0.55)] transition hover:bg-violet-400 disabled:opacity-40"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
@@ -1511,7 +1681,8 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
               <button
                 type="button"
                 onClick={handleApplySelected}
-                disabled={selectedCount === 0 || applying || running}
+                disabled={selectedCount === 0 || applying || running || retryingAll}
+                title="Đưa các bản dịch đã chọn vào không gian làm việc (có thể hoàn tác Ctrl+Z, sau đó bấm Lưu .ltc để ghi ra file game)"
                 className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-[12.5px] font-semibold text-slate-950 shadow-[0_6px_20px_-6px_rgba(16,185,129,0.55)] transition hover:bg-emerald-400 disabled:opacity-40 disabled:shadow-none"
               >
                 {applying ? (
@@ -1521,14 +1692,39 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                 )}
                 <span>
                   {lastRunAutoApplied
-                    ? `Cập nhật lại ${selectedCount} dòng vào .ltc`
-                    : `Áp dụng ${selectedCount} dòng vào .ltc`}
+                    ? `Cập nhật ${selectedCount} dòng vào bản dịch`
+                    : `Áp dụng ${selectedCount} dòng vào bản dịch`}
                 </span>
               </button>
+
+              {appliedCount > 0 &&
+                (stats?.modified ?? 0) > 0 &&
+                onSaveLtc &&
+                !running &&
+                !applying && (
+                  <button
+                    type="button"
+                    onClick={onSaveLtc}
+                    disabled={savingLtc}
+                    title="Ghi toàn bộ thay đổi đã áp dụng ra file .ltc cho game (Ctrl+S)"
+                    className="flex items-center gap-1.5 rounded-xl bg-sky-500/18 px-3.5 py-2 text-[12px] font-semibold text-sky-300 transition hover:bg-sky-500/28 disabled:opacity-45"
+                  >
+                    {savingLtc ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {savingLtc
+                        ? "Đang lưu .ltc..."
+                        : `Lưu file .ltc (+${stats?.modified})`}
+                    </span>
+                  </button>
+                )}
             </div>
           </div>
 
-          {/* Second row: Search Input + Bulk Selection Buttons */}
+          {/* Second row: Search Input + Bulk Selection & Batch Retry Buttons */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="relative min-w-[220px] flex-1 max-w-md">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
@@ -1552,9 +1748,38 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              {retryingAll ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    retryAllCancelRef.current = true;
+                  }}
+                  className="flex items-center gap-1.5 rounded-xl bg-amber-500/20 px-2.5 py-1.5 text-[11.5px] font-semibold text-amber-300 transition hover:bg-amber-500/30"
+                >
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <span>
+                    Dừng dịch lại ({retryAllProgress?.done ?? 0}/
+                    {retryAllProgress?.total ?? 0})
+                  </span>
+                </button>
+              ) : (
+                reviewCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={running || applying}
+                    onClick={() => void handleRetryAllIssues()}
+                    title="Tự động gọi AI dịch lại lần lượt toàn bộ các dòng lỗi AI hoặc lỗi thẻ biến"
+                    className="flex items-center gap-1.5 rounded-xl bg-violet-500/18 px-2.5 py-1.5 text-[11.5px] font-semibold text-violet-300 transition hover:bg-violet-500/28 disabled:opacity-40"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>Dịch lại {reviewCount} dòng lỗi</span>
+                  </button>
+                )
+              )}
+
               <button
                 type="button"
-                disabled={draftItems.length === 0 || running || applying}
+                disabled={draftItems.length === 0 || running || applying || retryingAll}
                 onClick={handleSelectQaPassed}
                 className="rounded-xl bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11.5px] font-medium text-emerald-300 transition hover:bg-[var(--bg-hover)] disabled:opacity-40"
               >
@@ -1562,7 +1787,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
               </button>
               <button
                 type="button"
-                disabled={draftItems.length === 0 || running || applying}
+                disabled={draftItems.length === 0 || running || applying || retryingAll}
                 onClick={handleSelectAll}
                 className="rounded-xl bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
               >
@@ -1570,7 +1795,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
               </button>
               <button
                 type="button"
-                disabled={selectedCount === 0 || running || applying}
+                disabled={selectedCount === 0 || running || applying || retryingAll}
                 onClick={handleClearSelection}
                 className="rounded-xl bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
               >
@@ -1578,7 +1803,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
               </button>
               <button
                 type="button"
-                disabled={draftItems.length === 0 || running || applying}
+                disabled={draftItems.length === 0 || running || applying || retryingAll}
                 onClick={handleClearDrafts}
                 className="flex items-center gap-1 rounded-xl bg-rose-500/12 px-2.5 py-1.5 text-[11.5px] font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-40"
               >
@@ -1590,7 +1815,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
         </header>
 
         {/* Scrollable Review Body */}
-        <div className="studio-scroll flex-1 overflow-y-auto p-4">
+        <div ref={reviewScrollRef} className="studio-scroll flex-1 overflow-y-auto p-4">
           {draftItems.length === 0 ? (
             <div className="flex h-full min-h-[380px] items-center justify-center p-4">
               <div className="animate-fade-slide w-full max-w-xl rounded-2xl bg-[var(--bg-card)] p-6 shadow-[var(--card-shadow)]">
@@ -1674,7 +1899,52 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
             </div>
           ) : (
             <div className="space-y-2.5 pb-6">
-              {visibleItems.map((item) => {
+              {totalReviewPages > 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--bg-card)]/70 px-3.5 py-2 text-[11.5px] text-[var(--text-secondary)]">
+                  <span className="tabular-nums">
+                    Hiển thị{" "}
+                    <strong className="text-[var(--text-primary)]">
+                      {pageStartIndex + 1}–
+                      {Math.min(
+                        pageStartIndex + REVIEW_PAGE_SIZE,
+                        visibleItems.length
+                      )}
+                    </strong>{" "}
+                    / {visibleItems.length.toLocaleString("vi-VN")} bản nháp
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={safeReviewPage <= 1}
+                      onClick={() => {
+                        setReviewPage((p) => Math.max(1, p - 1));
+                        reviewScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-35"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      <span>Trước</span>
+                    </button>
+                    <span className="tabular-nums rounded-lg bg-[var(--bg-input)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)]">
+                      Trang {safeReviewPage} / {totalReviewPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeReviewPage >= totalReviewPages}
+                      onClick={() => {
+                        setReviewPage((p) => Math.min(totalReviewPages, p + 1));
+                        reviewScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-35"
+                    >
+                      <span>Sau</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {pagedItems.map((item) => {
                 const isEdited = item.current_vi !== item.ai_vi;
                 const canSelect =
                   !item.applied &&
@@ -1940,7 +2210,8 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                           onChange={(e) =>
                             handleEditRow(item.index, e.target.value)
                           }
-                          placeholder="Nhập hoặc chỉnh sửa bản dịch tiếng Việt..."
+                          onKeyDown={(e) => handleRowKeyDown(e, item.index)}
+                          placeholder="Nhập hoặc chỉnh sửa bản dịch tiếng Việt (Ctrl+Enter để duyệt & xuống câu kế)..."
                           className={`studio-scroll min-h-[84px] w-full flex-1 resize-y rounded-xl bg-[var(--bg-input)] px-3 py-2.5 text-[13px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition disabled:opacity-55 ${
                             !item.qa_passed && !item.error
                               ? "shadow-[0_0_0_1.5px_rgba(244,63,94,0.35)] focus:shadow-[0_0_0_2px_rgba(244,63,94,0.55)]"
@@ -1952,6 +2223,38 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                   </article>
                 );
               })}
+
+              {totalReviewPages > 1 && (
+                <div className="flex items-center justify-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    disabled={safeReviewPage <= 1}
+                    onClick={() => {
+                      setReviewPage((p) => Math.max(1, p - 1));
+                      reviewScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-card)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-35"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>Trang trước</span>
+                  </button>
+                  <span className="tabular-nums rounded-xl bg-[var(--bg-card)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                    Trang {safeReviewPage} / {totalReviewPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeReviewPage >= totalReviewPages}
+                    onClick={() => {
+                      setReviewPage((p) => Math.min(totalReviewPages, p + 1));
+                      reviewScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-card)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-35"
+                  >
+                    <span>Trang sau</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

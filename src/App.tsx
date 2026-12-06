@@ -170,7 +170,7 @@ export default function App() {
       const onMove = (e: MouseEvent) => {
         const dx = e.clientX - startClientX;
         const vw = window.innerWidth;
-        const railW = zenModeRef.current ? 0 : 56;
+        const railW = zenModeRef.current ? 0 : 68;
         const reserve = 364 + railW; // 360px min Workbench + 4px net width of 2 dividers + rail
         if (which === "left") {
           const maxSidebar = Math.min(360, Math.max(195, vw - 300 - reserve));
@@ -1345,23 +1345,6 @@ export default function App() {
                 activeTopic={topic}
                 onSelectFilter={(f) => setFilter(f)}
                 onSelectTopic={(t) => setTopic(t)}
-                onOpenBatchTranslate={() => goToPage("batch")}
-                onOpenTokenRepair={() => {
-                  setQaSubTab("token_repair");
-                  goToPage("qa");
-                }}
-                onOpenConsistency={() => {
-                  setQaSubTab("consistency");
-                  goToPage("qa");
-                }}
-                onOpenPatchUpdater={() => {
-                  setMaintenanceSubTab("patch");
-                  goToPage("maintenance");
-                }}
-                onOpenBackups={() => {
-                  setMaintenanceSubTab("backups");
-                  goToPage("maintenance");
-                }}
                 onFixAllLegacy={handleFixAllLegacy}
                 onAddMissingKeys={handleAddMissingKeys}
               />
@@ -1451,9 +1434,11 @@ export default function App() {
             activeTopic={topic}
             stats={stats}
             ai={config?.ai}
+            savingLtc={saving}
             onRunningChange={handleBatchRunningChange}
             onOpenSettings={handleOpenAiSettings}
             onApplied={handleWorkspaceMutated}
+            onSaveLtc={handleSaveLtc}
             onJumpToEditor={jumpToEditorEntry}
             onNotify={notify}
           />

@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   BookOpen,
+  Check,
   CheckCircle2,
   Loader2,
+  Pencil,
   Plus,
   Search,
   Trash2,
@@ -31,7 +33,16 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
   const [newEn, setNewEn] = useState("");
   const [newVi, setNewVi] = useState("");
   const [newCat, setNewCat] = useState("Thuật ngữ");
+  const [newNote, setNewNote] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // Inline edit state
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [editEn, setEditEn] = useState("");
+  const [editVi, setEditVi] = useState("");
+  const [editCat, setEditCat] = useState("");
+  const [editNote, setEditNote] = useState("");
+
   const [feedback, setFeedback] = useState<{
     tone: "success" | "error";
     text: string;
@@ -69,18 +80,25 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
     }
   }, [categories, catFilter]);
 
+  const indexedTerms = useMemo(
+    () => terms.map((term, originalIndex) => ({ term, originalIndex })),
+    [terms]
+  );
+
   const filtered = useMemo(() => {
     const low = q.trim().toLowerCase();
-    return terms.filter((t) => {
-      if (catFilter !== "Tất cả" && (t.category || "Khác") !== catFilter) return false;
+    return indexedTerms.filter(({ term: t }) => {
+      if (catFilter !== "Tất cả" && (t.category || "Khác") !== catFilter) {
+        return false;
+      }
       if (!low) return true;
       return (
         t.en.toLowerCase().includes(low) ||
         t.vi.toLowerCase().includes(low) ||
-        t.note.toLowerCase().includes(low)
+        (t.note || "").toLowerCase().includes(low)
       );
     });
-  }, [terms, q, catFilter]);
+  }, [indexedTerms, q, catFilter]);
 
   if (!open) return null;
 
@@ -88,6 +106,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
     const trimmedEn = newEn.trim();
     const trimmedVi = newVi.trim();
     const trimmedCat = newCat.trim() || "Thuật ngữ";
+    const trimmedNote = newNote.trim();
     if (!trimmedEn || !trimmedVi || saving) return;
 
     const updated = [
@@ -95,7 +114,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
         en: trimmedEn,
         vi: trimmedVi,
         category: trimmedCat,
-        note: "",
+        note: trimmedNote,
       },
       ...terms,
     ];
@@ -104,6 +123,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
       await onSaveTerms(updated);
       setNewEn("");
       setNewVi("");
+      setNewNote("");
       showFeedback("success", `Đã lưu thuật ngữ "${trimmedEn}" → "${trimmedVi}"`);
     } catch (err) {
       showFeedback("error", `Lưu thuật ngữ thất bại: ${String(err)}`);
@@ -112,13 +132,65 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
     }
   };
 
-  const handleDelete = async (enToRemove: string) => {
+  const startEdit = (originalIndex: number, term: GlossaryTerm) => {
     if (saving) return;
-    const updated = terms.filter((t) => t.en !== enToRemove);
+    setEditingIndex(originalIndex);
+    setEditEn(term.en);
+    setEditVi(term.vi);
+    setEditCat(term.category || "Thuật ngữ");
+    setEditNote(term.note || "");
+  };
+
+  const cancelEdit = () => {
+    setEditingIndex(null);
+    setEditEn("");
+    setEditVi("");
+    setEditCat("");
+    setEditNote("");
+  };
+
+  const handleSaveEdit = async () => {
+    if (editingIndex === null || saving) return;
+    const trimmedEn = editEn.trim();
+    const trimmedVi = editVi.trim();
+    const trimmedCat = editCat.trim() || "Thuật ngữ";
+    const trimmedNote = editNote.trim();
+    if (!trimmedEn || !trimmedVi) return;
+
+    const updated = terms.map((t, i) =>
+      i === editingIndex
+        ? {
+            en: trimmedEn,
+            vi: trimmedVi,
+            category: trimmedCat,
+            note: trimmedNote,
+          }
+        : t
+    );
     setSaving(true);
     try {
       await onSaveTerms(updated);
-      showFeedback("success", `Đã xóa "${enToRemove}" và lưu từ điển`);
+      cancelEdit();
+      showFeedback("success", `Đã cập nhật "${trimmedEn}" → "${trimmedVi}"`);
+    } catch (err) {
+      showFeedback("error", `Cập nhật thất bại: ${String(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (originalIndex: number, label: string) => {
+    if (saving) return;
+    const updated = terms.filter((_, idx) => idx !== originalIndex);
+    setSaving(true);
+    try {
+      await onSaveTerms(updated);
+      if (editingIndex === originalIndex) {
+        cancelEdit();
+      } else if (editingIndex !== null && editingIndex > originalIndex) {
+        setEditingIndex(editingIndex - 1);
+      }
+      showFeedback("success", `Đã xóa "${label}" và lưu từ điển`);
     } catch (err) {
       showFeedback("error", `Không thể xóa thuật ngữ: ${String(err)}`);
     } finally {
@@ -175,7 +247,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
                 Từ điển thuật ngữ Football Manager ({terms.length} mục)
               </h3>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Tự động nhận diện và gợi ý chèn nhanh ngay trong khung dịch khi gặp từ khóa tiếng Anh
+                Tự động nhận diện, gợi ý chèn nhanh khi biên tập và tiêm vào prompt AI khi dịch hàng loạt
               </p>
             </div>
           </div>
@@ -206,7 +278,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
         <div
           className={
             asPage
-              ? "grid grid-cols-1 gap-2.5 rounded-2xl bg-[var(--bg-card)] p-4 sm:grid-cols-[1fr_1fr_150px_auto]"
+              ? "grid grid-cols-1 gap-2.5 rounded-2xl bg-[var(--bg-card)] p-4 sm:grid-cols-[1fr_1.1fr_140px_1fr_auto]"
               : "grid grid-cols-1 gap-2 bg-[var(--bg-card)]/35 p-4 sm:grid-cols-[1fr_1fr_110px_auto]"
           }
         >
@@ -219,7 +291,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
             placeholder="Thuật ngữ EN (VD: Mezzala)"
             className={`${
               asPage ? "h-9" : "h-8"
-            } rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] focus:shadow-[0_0_0_2px_rgba(16,185,129,0.28)] focus:outline-none disabled:opacity-60`}
+            } rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(16,185,129,0.28)] focus:outline-none disabled:opacity-60`}
           />
           <input
             type="text"
@@ -230,7 +302,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
             placeholder="Nghĩa tiếng Việt chuẩn"
             className={`${
               asPage ? "h-9" : "h-8"
-            } rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] focus:shadow-[0_0_0_2px_rgba(16,185,129,0.28)] focus:outline-none disabled:opacity-60`}
+            } rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(16,185,129,0.28)] focus:outline-none disabled:opacity-60`}
           />
           <input
             type="text"
@@ -241,8 +313,19 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
             placeholder="Nhóm"
             className={`${
               asPage ? "h-9" : "h-8"
-            } rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] focus:shadow-[0_0_0_2px_rgba(245,158,11,0.28)] focus:outline-none disabled:opacity-60`}
+            } rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(245,158,11,0.28)] focus:outline-none disabled:opacity-60`}
           />
+          {asPage && (
+            <input
+              type="text"
+              value={newNote}
+              disabled={saving}
+              onChange={(e) => setNewNote(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleAdd()}
+              placeholder="Ghi chú ngữ cảnh (tùy chọn)"
+              className="h-9 rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(56,189,248,0.28)] focus:outline-none disabled:opacity-60"
+            />
+          )}
           <button
             onClick={handleAdd}
             disabled={saving || !newEn.trim() || !newVi.trim()}
@@ -271,8 +354,18 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
                 placeholder="Lọc thuật ngữ theo tiếng Anh, tiếng Việt hoặc ghi chú..."
                 className={`${
                   asPage ? "h-9" : "h-8"
-                } w-full rounded-xl bg-[var(--bg-card)] pl-8 pr-3 text-xs text-[var(--text-primary)] focus:shadow-[0_0_0_2px_rgba(245,158,11,0.24)] focus:outline-none`}
+                } w-full rounded-xl bg-[var(--bg-card)] pl-8 pr-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(245,158,11,0.24)] focus:outline-none`}
               />
+              {q && (
+                <button
+                  type="button"
+                  onClick={() => setQ("")}
+                  title="Xóa từ khóa lọc"
+                  className="absolute right-2 rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
             {asPage && (
               <span className="tabular-nums shrink-0 rounded-xl bg-[var(--bg-card)] px-3 py-2 text-[11px] font-medium text-[var(--text-muted)]">
@@ -297,6 +390,22 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
           </div>
         </div>
 
+        {/* Fixed-Column Table Header */}
+        {filtered.length > 0 && (
+          <div
+            className={`grid items-center gap-3 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] ${
+              asPage
+                ? "grid-cols-[minmax(170px,1fr)_minmax(210px,1.35fr)_132px_76px] px-4"
+                : "grid-cols-[1fr_1fr_96px_64px] px-7"
+            }`}
+          >
+            <span>Thuật ngữ tiếng Anh</span>
+            <span>Nghĩa tiếng Việt chuẩn</span>
+            <span>Nhóm</span>
+            <span className="text-right">Thao tác</span>
+          </div>
+        )}
+
         {/* Terms List */}
         <div
           className={`studio-scroll min-h-0 flex-1 overflow-y-auto ${
@@ -319,32 +428,144 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
             </div>
           ) : (
             <div className={asPage ? "space-y-1.5" : "space-y-1"}>
-              {filtered.map((t, idx) => (
-                <div
-                  key={`${t.en}-${idx}`}
-                  className={`group flex items-center justify-between gap-3 rounded-xl bg-[var(--bg-card)] text-xs transition hover:bg-[var(--bg-elevated)] ${
-                    asPage ? "px-4 py-2.5" : "px-3.5 py-2"
-                  }`}
-                >
-                  <div className="grid min-w-0 flex-1 grid-cols-[1fr_1fr_auto] items-center gap-3">
-                    <span className="truncate font-medium text-[var(--text-secondary)]">
+              {filtered.map(({ term: t, originalIndex }) => {
+                const isEditing = editingIndex === originalIndex;
+
+                if (isEditing) {
+                  return (
+                    <div
+                      key={`edit-${originalIndex}`}
+                      className="rounded-xl bg-[var(--bg-elevated)] p-3 shadow-[0_0_0_2px_rgba(16,185,129,0.28)]"
+                    >
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.2fr_132px_auto]">
+                        <input
+                          type="text"
+                          value={editEn}
+                          disabled={saving}
+                          onChange={(e) => setEditEn(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void handleSaveEdit();
+                            if (e.key === "Escape") cancelEdit();
+                          }}
+                          placeholder="Thuật ngữ EN"
+                          className="h-8 rounded-lg bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={editVi}
+                          disabled={saving}
+                          onChange={(e) => setEditVi(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void handleSaveEdit();
+                            if (e.key === "Escape") cancelEdit();
+                          }}
+                          placeholder="Nghĩa tiếng Việt"
+                          className="h-8 rounded-lg bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={editCat}
+                          disabled={saving}
+                          onChange={(e) => setEditCat(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void handleSaveEdit();
+                            if (e.key === "Escape") cancelEdit();
+                          }}
+                          placeholder="Nhóm"
+                          className="h-8 rounded-lg bg-[var(--bg-input)] px-2.5 text-xs text-[var(--text-primary)] focus:outline-none"
+                        />
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveEdit()}
+                            disabled={saving || !editEn.trim() || !editVi.trim()}
+                            title="Lưu thay đổi (Enter)"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500 text-slate-950 transition hover:bg-emerald-400 disabled:opacity-40"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={cancelEdit}
+                            disabled={saving}
+                            title="Hủy sửa (Esc)"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bg-card)] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      {asPage && (
+                        <input
+                          type="text"
+                          value={editNote}
+                          disabled={saving}
+                          onChange={(e) => setEditNote(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void handleSaveEdit();
+                            if (e.key === "Escape") cancelEdit();
+                          }}
+                          placeholder="Ghi chú ngữ cảnh (tùy chọn)..."
+                          className="mt-2 h-8 w-full rounded-lg bg-[var(--bg-input)] px-2.5 text-[11.5px] text-[var(--text-secondary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                        />
+                      )}
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={`${t.en}-${originalIndex}`}
+                    className={`group grid items-center gap-3 rounded-xl bg-[var(--bg-card)] text-xs transition hover:bg-[var(--bg-elevated)] ${
+                      asPage
+                        ? "grid-cols-[minmax(170px,1fr)_minmax(210px,1.35fr)_132px_76px] px-4 py-2.5"
+                        : "grid-cols-[1fr_1fr_96px_64px] px-3.5 py-2"
+                    }`}
+                  >
+                    <span className="truncate font-medium text-[var(--text-primary)]">
                       {t.en}
                     </span>
-                    <span className="truncate font-semibold text-emerald-300">{t.vi}</span>
-                    <span className="rounded-md bg-slate-500/14 px-2 py-0.5 text-[10px] text-[var(--text-muted)]">
-                      {t.category}
-                    </span>
+
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold text-emerald-300">
+                        {t.vi}
+                      </div>
+                      {asPage && t.note && (
+                        <div className="mt-0.5 truncate text-[10.5px] text-[var(--text-muted)]">
+                          {t.note}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="min-w-0">
+                      <span className="inline-block max-w-full truncate rounded-md bg-slate-500/14 px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)]">
+                        {t.category || "Khác"}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-1">
+                      <button
+                        type="button"
+                        onClick={() => startEdit(originalIndex, t)}
+                        disabled={saving}
+                        title="Sửa thuật ngữ này"
+                        className="rounded-lg p-1.5 text-[var(--text-muted)] opacity-60 transition hover:bg-sky-500/18 hover:text-sky-300 group-hover:opacity-100 disabled:opacity-30"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(originalIndex, t.en)}
+                        disabled={saving}
+                        title="Xóa thuật ngữ này"
+                        className="rounded-lg p-1.5 text-[var(--text-muted)] opacity-60 transition hover:bg-rose-500/18 hover:text-rose-400 group-hover:opacity-100 disabled:opacity-30"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    onClick={() => handleDelete(t.en)}
-                    disabled={saving}
-                    title="Xóa thuật ngữ này"
-                    className="rounded-lg p-1 text-[var(--text-muted)] opacity-0 transition group-hover:opacity-100 hover:bg-rose-500/18 hover:text-rose-400 disabled:opacity-30"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

@@ -188,35 +188,35 @@ export const ConsistencyModal: React.FC<ConsistencyModalProps> = ({
 
   const content = (
     <>
-        {/* Header */}
-        <div className="flex items-center justify-between bg-[var(--bg-card)]/65 px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/16 text-amber-300">
-              <Layers className="h-4 w-4" />
+        {/* Header (hidden in Page Mode because QaStudioPage provides the unified header) */}
+        {!asPage && (
+          <div className="flex items-center justify-between bg-[var(--bg-card)]/65 px-5 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/16 text-amber-300">
+                <Layers className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Kiểm tra tính nhất quán thuật ngữ &amp; câu lặp
+                </h3>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Phát hiện các cụm tiếng Anh giống hệt nhau nhưng đang bị dịch thành nhiều phiên bản khác nhau
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                Kiểm tra tính nhất quán thuật ngữ &amp; câu lặp
-              </h3>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Phát hiện các cụm tiếng Anh giống hệt nhau nhưng đang bị dịch thành nhiều phiên bản khác nhau
-              </p>
-            </div>
-          </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void runScan()}
-              disabled={loading || applying}
-              className="flex items-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
-              />
-              <span>Quét lại</span>
-            </button>
-            {!asPage && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void runScan()}
+                disabled={loading || applying}
+                className="flex items-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
+                />
+                <span>Quét lại</span>
+              </button>
               <button
                 onClick={onClose}
                 disabled={applying}
@@ -224,9 +224,9 @@ export const ConsistencyModal: React.FC<ConsistencyModalProps> = ({
               >
                 <X className="h-4 w-4" />
               </button>
-            )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Search & Source Filter Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[var(--bg-card)]/35 px-5 py-3">
@@ -284,6 +284,19 @@ export const ConsistencyModal: React.FC<ConsistencyModalProps> = ({
             >
               Dịch khác nhau ({counts.repeated})
             </button>
+            {asPage && (
+              <button
+                type="button"
+                onClick={() => void runScan()}
+                disabled={loading || applying}
+                className="ml-1 flex items-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] px-3 py-1 font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
+                />
+                <span>Quét lại</span>
+              </button>
+            )}
           </div>
         </div>
 
