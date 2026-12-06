@@ -1,0 +1,873 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { CheckCircle2, AlertCircle, Info } from "lucide-react";
+import { api } from "./lib/api";
+import type {
+  AiSettings,
+  AppConfig,
+  DetectedPaths,
+  EntryDetailDto,
+  EntryRowDto,
+  FilterKind,
+  GlossaryTerm,
+  SearchScope,
+  WorkspaceStats,
+} from "./lib/types";
+import { TitleBar } from "./components/TitleBar";
+import { Sidebar } from "./components/Sidebar";
+import { EntryList } from "./components/EntryList";
+import { Workbench } from "./components/Workbench";
+import { WelcomeScreen } from "./components/WelcomeScreen";
+import { BatchReplaceModal } from "./components/BatchReplaceModal";
+import { BatchTranslateModal } from "./components/BatchTranslateModal";
+import { GlossaryModal } from "./components/GlossaryModal";
+import { SettingsModal } from "./components/SettingsModal";
+import { AiAccountSwitcher } from "./components/AiAccountSwitcher";
+
+interface Toast {
+  id: number;
+  msg: string;
+  tone: "success" | "info" | "error";
+}
+
+const DEFAULT_SIDEBAR_W = 248;
+const DEFAULT_LIST_W = 490;
+
+function readSavedWidth(key: string, fallback: number, min: number, max: number): number {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, n));
+  } catch {
+    return fallback;
+  }
+}
+
+export default function App() {
+  const [dark, setDark] = useState(true);
+  const [config, setConfig] = useState<AppConfig | null>(null);
+  const [detected, setDetected] = useState<DetectedPaths | null>(null);
+  const [stats, setStats] = useState<WorkspaceStats | null>(null);
+  const [loadingWorkspace, setLoadingWorkspace] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // Resizable 3-pane widths
+  const [sidebarWidth, setSidebarWidth] = useState(() =>
+    readSavedWidth("fm27_sidebar_w", DEFAULT_SIDEBAR_W, 195, 360)
+  );
+  const [listWidth, setListWidth] = useState(() =>
+    readSavedWidth("fm27_list_w", DEFAULT_LIST_W, 300, 780)
+  );
+  const [draggingDivider, setDraggingDivider] = useState<"left" | "right" | null>(null);
+
+  // Query state
+  const [filter, setFilter] = useState<FilterKind>("all");
+  const [search, setSearch] = useState("");
+  const [searchScope, setSearchScope] = useState<SearchScope>("all");
+  const [useRegex, setUseRegex] = useState(false);
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [listRevision, setListRevision] = useState(0);
+
+  // Selected entry
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [detail, setDetail] = useState<EntryDetailDto | null>(null);
+
+  // Modals
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<"ai" | "files">("ai");
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+
+  // Toasts
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const toastIdRef = useRef(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const flushDraftRef = useRef<() => Promise<void>>(async () => {});
+  const navRef = useRef<{ jumpRelative: (d: number) => void; totalMatched: number }>({
+    jumpRelative: () => {},
+    totalMatched: 0,
+  });
+
+  const notify = useCallback((msg: string, tone: "success" | "info" | "error" = "info") => {
+    const id = ++toastIdRef.current;
+    setToasts((prev) => [...prev.slice(-2), { id, msg, tone }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3600);
+  }, []);
+
+  // Drag-resize logic for 3-pane dividers
+  const startDragDivider = useCallback(
+    (which: "left" | "right", startClientX: number) => {
+      setDraggingDivider(which);
+      const startW = which === "left" ? sidebarWidth : listWidth;
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+
+      const onMove = (e: MouseEvent) => {
+        const dx = e.clientX - startClientX;
+        if (which === "left") {
+          const next = Math.max(195, Math.min(360, startW + dx));
+          setSidebarWidth(next);
+        } else {
+          const maxList = Math.max(360, window.innerWidth - sidebarWidth - 360);
+          const next = Math.max(300, Math.min(maxList, startW + dx));
+          setListWidth(next);
+        }
+      };
+
+      const onUp = () => {
+        setDraggingDivider(null);
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+      };
+
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    },
+    [sidebarWidth, listWidth]
+  );
+
+  // Persist widths cleanly when drag finishes
+  useEffect(() => {
+    if (draggingDivider === null) {
+      try {
+        localStorage.setItem("fm27_sidebar_w", String(Math.round(sidebarWidth)));
+        localStorage.setItem("fm27_list_w", String(Math.round(listWidth)));
+      } catch {
+        // ignore
+      }
+    }
+  }, [draggingDivider, sidebarWidth, listWidth]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (dark) {
+      root.classList.add("dark");
+      root.classList.remove("light");
+    } else {
+      root.classList.add("light");
+      root.classList.remove("dark");
+    }
+  }, [dark]);
+
+  const loadEntryDetail = useCallback(async (index: number) => {
+    setSelectedIndex(index);
+    try {
+      const d = await api.getEntryDetail(index);
+      setDetail(d);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const openFiles = useCallback(
+    async (ltcPath: string, enPath?: string | null) => {
+      setLoadingWorkspace(true);
+      try {
+        const st = await api.openWorkspace(ltcPath, enPath);
+        setStats(st);
+        setFilter("all");
+        setSearch("");
+        setSearchScope("all");
+        setListRevision((r) => r + 1);
+        setSelectedIndex(null);
+        setDetail(null);
+
+        const first = await api.queryEntries({
+          filter: "all",
+          search: "",
+          search_in: "all",
+          use_regex: false,
+          case_sensitive: false,
+          offset: 0,
+          limit: 10,
+        });
+        const bestRow = first.rows.find((r) => r.english.length > 0) ?? first.rows[0];
+        if (bestRow) {
+          await loadEntryDetail(bestRow.index);
+        }
+        notify(
+          `Đã nạp ${st.total.toLocaleString("vi-VN")} chuỗi (${st.untranslated.toLocaleString("vi-VN")} dòng chưa dịch)`,
+          "success"
+        );
+      } catch (err) {
+        notify(String(err), "error");
+      } finally {
+        setLoadingWorkspace(false);
+      }
+    },
+    [loadEntryDetail, notify]
+  );
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const [cfg, paths] = await Promise.all([api.getConfig(), api.detectPaths()]);
+        if (!mounted) return;
+        setConfig(cfg);
+        setDetected(paths);
+        if (paths.ltc_path) {
+          await openFiles(paths.ltc_path, paths.en_path);
+        }
+      } catch {
+        // ignore
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [openFiles]);
+
+  const handleBrowseLtc = useCallback(async () => {
+    const picked = await api.pickLtcFile();
+    if (!picked) return;
+    await openFiles(picked, stats?.en_path || null);
+  }, [openFiles, stats?.en_path]);
+
+  const handleSwitchEnRef = useCallback(async () => {
+    const picked = await api.pickEnRefFile();
+    if (!picked || !stats?.ltc_path) return;
+    await openFiles(stats.ltc_path, picked);
+  }, [openFiles, stats?.ltc_path]);
+
+  const handleCommitEntry = useCallback(
+    async (index: number, newVi: string) => {
+      try {
+        const res = await api.updateEntry(index, newVi);
+        setDetail(res.detail);
+        setStats(res.stats);
+        setListRevision((r) => r + 1);
+      } catch (err) {
+        notify(String(err), "error");
+      }
+    },
+    [notify]
+  );
+
+  const handleRevertEntry = useCallback(
+    async (index: number) => {
+      try {
+        const res = await api.revertEntry(index);
+        setDetail(res.detail);
+        setStats(res.stats);
+        setListRevision((r) => r + 1);
+        notify(`Đã khôi phục dòng #${res.detail.key_id} về bản gốc`, "info");
+      } catch (err) {
+        notify(String(err), "error");
+      }
+    },
+    [notify]
+  );
+
+  const handleToggleBookmark = useCallback(
+    async (index: number) => {
+      try {
+        const [bookmarked, st] = await api.toggleBookmark(index);
+        setStats(st);
+        setListRevision((r) => r + 1);
+        if (selectedIndex === index) {
+          setDetail((prev) => (prev ? { ...prev, bookmarked } : prev));
+        }
+      } catch (err) {
+        notify(String(err), "error");
+      }
+    },
+    [selectedIndex, notify]
+  );
+
+  const handleFixEntryLegacy = useCallback(
+    async (index: number) => {
+      try {
+        const res = await api.fixEntryLegacyMale(index);
+        setDetail(res.detail);
+        setStats(res.stats);
+        setListRevision((r) => r + 1);
+        notify("Đã chuẩn hóa biến [%male#] → [%person#]", "success");
+      } catch (err) {
+        notify(String(err), "error");
+      }
+    },
+    [notify]
+  );
+
+  const handleFixAllLegacy = useCallback(async () => {
+    try {
+      const res = await api.fixAllLegacyMale();
+      setStats(res.stats);
+      setListRevision((r) => r + 1);
+      if (selectedIndex !== null) await loadEntryDetail(selectedIndex);
+      notify(
+        `Đã chuẩn hóa ${res.affected.toLocaleString("vi-VN")} dòng sang [%person#] (Ctrl+Z để hoàn tác)`,
+        "success"
+      );
+    } catch (err) {
+      notify(String(err), "error");
+    }
+  }, [selectedIndex, loadEntryDetail, notify]);
+
+  const handleAddMissingKeys = useCallback(async () => {
+    try {
+      const res = await api.addMissingKeys();
+      setStats(res.stats);
+      setFilter("modified");
+      setListRevision((r) => r + 1);
+      notify(`Đã bổ sung ${res.affected} dòng còn thiếu từ bản gốc tiếng Anh`, "success");
+    } catch (err) {
+      notify(String(err), "error");
+    }
+  }, [notify]);
+
+  const handleUndo = useCallback(async () => {
+    const res = await api.undo();
+    if (!res.applied) return;
+    setStats(res.stats);
+    setListRevision((r) => r + 1);
+    if (res.focus_index !== null) {
+      await loadEntryDetail(res.focus_index);
+    } else if (selectedIndex !== null) {
+      await loadEntryDetail(selectedIndex);
+    }
+    notify(`Đã hoàn tác: ${res.label}`, "info");
+  }, [loadEntryDetail, selectedIndex, notify]);
+
+  const handleRedo = useCallback(async () => {
+    const res = await api.redo();
+    if (!res.applied) return;
+    setStats(res.stats);
+    setListRevision((r) => r + 1);
+    if (res.focus_index !== null) {
+      await loadEntryDetail(res.focus_index);
+    } else if (selectedIndex !== null) {
+      await loadEntryDetail(selectedIndex);
+    }
+    notify(`Đã làm lại: ${res.label}`, "info");
+  }, [loadEntryDetail, selectedIndex, notify]);
+
+  const handleSaveLtc = useCallback(
+    async (targetPath?: string | null) => {
+      if (!stats?.loaded || saving) return;
+      setSaving(true);
+      try {
+        await flushDraftRef.current();
+        const res = await api.saveLtc(targetPath);
+        setStats(res.stats);
+        setListRevision((r) => r + 1);
+        if (selectedIndex !== null) {
+          await loadEntryDetail(selectedIndex);
+        }
+        notify(
+          res.backup_path
+            ? "Đã đóng gói & lưu .ltc thành công (đã tự sao lưu bản cũ .bak)"
+            : "Đã đóng gói & lưu file .ltc thành công!",
+          "success"
+        );
+      } catch (err) {
+        notify(String(err), "error");
+      } finally {
+        setSaving(false);
+      }
+    },
+    [stats?.loaded, saving, selectedIndex, loadEntryDetail, notify]
+  );
+
+  const handleSaveLtcAs = useCallback(async () => {
+    const p = await api.pickSaveLtcPath("ViethoafullFM27_custom.ltc");
+    if (!p) return;
+    await handleSaveLtc(p);
+  }, [handleSaveLtc]);
+
+  const handleExportLtf = useCallback(async () => {
+    const p = await api.pickExportLtfPath("ViethoafullFM27.ltf");
+    if (!p) return;
+    try {
+      const count = await api.exportLtf(p);
+      notify(`Đã xuất ${count.toLocaleString("vi-VN")} chuỗi ra file .ltf`, "success");
+    } catch (err) {
+      notify(String(err), "error");
+    }
+  }, [notify]);
+
+  const handleExportJsonPatch = useCallback(async () => {
+    const p = await api.pickExportJsonPath("fm27_vi_patch.json");
+    if (!p) return;
+    try {
+      const count = await api.exportJsonPatch(p);
+      notify(`Đã xuất gói patch JSON gồm ${count} dòng đã sửa`, "success");
+    } catch (err) {
+      notify(String(err), "error");
+    }
+  }, [notify]);
+
+  const handleImportPatch = useCallback(async () => {
+    const p = await api.pickImportFile();
+    if (!p) return;
+    try {
+      const res = await api.importTranslations(p);
+      setStats(res.stats);
+      setListRevision((r) => r + 1);
+      if (selectedIndex !== null) await loadEntryDetail(selectedIndex);
+      notify(
+        `Đã nhập và cập nhật ${res.affected.toLocaleString("vi-VN")} dòng dịch`,
+        "success"
+      );
+    } catch (err) {
+      notify(String(err), "error");
+    }
+  }, [selectedIndex, loadEntryDetail, notify]);
+
+  const handleSaveSettings = useCallback(
+    async (autoBackup: boolean, ai: AiSettings, silent = false) => {
+      try {
+        const nextCfg = await api.saveSettings(autoBackup, ai);
+        setConfig(nextCfg);
+        if (!silent) {
+          notify("Đã lưu cấu hình FM27 Việt Hóa Studio", "success");
+        }
+      } catch (err) {
+        notify(String(err), "error");
+      }
+    },
+    [notify]
+  );
+
+  const handleSelectActiveProfile = useCallback(
+    async (profileId: string) => {
+      try {
+        const nextCfg = await api.setActiveProfile(profileId);
+        setConfig(nextCfg);
+        const picked = nextCfg.ai.profiles.find((p) => p.id === profileId);
+        if (picked) {
+          notify(`Đã chuyển tài khoản AI sang "${picked.name}"`, "success");
+        }
+      } catch (err) {
+        notify(String(err), "error");
+      }
+    },
+    [notify]
+  );
+
+  const handleUpdatePoolOptions = useCallback(
+    async (autoRotate: boolean, roundRobin: boolean) => {
+      try {
+        const nextCfg = await api.setPoolOptions(autoRotate, roundRobin);
+        setConfig(nextCfg);
+      } catch (err) {
+        notify(String(err), "error");
+      }
+    },
+    [notify]
+  );
+
+  const handleSaveGlossary = useCallback(
+    async (terms: GlossaryTerm[]) => {
+      try {
+        const saved = await api.saveGlossary(terms);
+        setConfig((prev) => (prev ? { ...prev, glossary: saved } : prev));
+        notify("Đã cập nhật Từ điển FM", "success");
+      } catch (err) {
+        notify(String(err), "error");
+      }
+    },
+    [notify]
+  );
+
+  const handleRequestClose = useCallback(() => {
+    if ((stats?.modified ?? 0) > 0) {
+      setCloseConfirmOpen(true);
+    } else {
+      try {
+        getCurrentWindow().close();
+      } catch {
+        window.close();
+      }
+    }
+  }, [stats?.modified]);
+
+  const handleSelectRow = useCallback(
+    (row: EntryRowDto) => {
+      loadEntryDetail(row.index);
+    },
+    [loadEntryDetail]
+  );
+
+  const handleProvideNav = useCallback(
+    (nav: { jumpRelative: (d: number) => void; totalMatched: number }) => {
+      navRef.current = nav;
+    },
+    []
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
+      if (mod && key === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      } else if (mod && key === "s") {
+        e.preventDefault();
+        handleSaveLtc();
+      } else if (mod && key === "h") {
+        e.preventDefault();
+        if (stats?.loaded) setReplaceOpen(true);
+      } else if (mod && e.shiftKey && key === "d") {
+        e.preventDefault();
+        if (stats?.loaded) setBatchOpen(true);
+      } else if (mod && key === "z" && !e.shiftKey) {
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag !== "TEXTAREA" && activeTag !== "INPUT") {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if ((mod && key === "y") || (mod && e.shiftKey && key === "z")) {
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag !== "TEXTAREA" && activeTag !== "INPUT") {
+          e.preventDefault();
+          handleRedo();
+        }
+      } else if (e.key === "Escape") {
+        setReplaceOpen(false);
+        setGlossaryOpen(false);
+        setSettingsOpen(false);
+        setCloseConfirmOpen(false);
+      } else if (
+        (e.key === "ArrowDown" || e.key === "ArrowUp") &&
+        document.activeElement?.tagName !== "TEXTAREA" &&
+        document.activeElement?.tagName !== "INPUT" &&
+        !replaceOpen &&
+        !batchOpen &&
+        !glossaryOpen &&
+        !settingsOpen
+      ) {
+        e.preventDefault();
+        navRef.current.jumpRelative(e.key === "ArrowDown" ? 1 : -1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    handleSaveLtc,
+    handleUndo,
+    handleRedo,
+    stats?.loaded,
+    replaceOpen,
+    batchOpen,
+    glossaryOpen,
+    settingsOpen,
+  ]);
+
+  const activeAiProfile =
+    config?.ai.profiles?.find((p) => p.id === config.ai.active_profile_id) ??
+    config?.ai.profiles?.[0] ??
+    null;
+
+  const aiProviderLabel = activeAiProfile?.name ?? "Google Translate (Miễn phí)";
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <TitleBar
+        stats={stats}
+        saving={saving}
+        dark={dark}
+        onToggleTheme={() => setDark((d) => !d)}
+        onOpenFile={handleBrowseLtc}
+        onSave={() => handleSaveLtc()}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onOpenBatchTranslate={() => setBatchOpen(true)}
+        onOpenReplace={() => setReplaceOpen(true)}
+        onOpenGlossary={() => setGlossaryOpen(true)}
+        onOpenSettings={() => {
+          setSettingsTab("ai");
+          setSettingsOpen(true);
+        }}
+        onRequestClose={handleRequestClose}
+      />
+
+      {!stats?.loaded ? (
+        <WelcomeScreen
+          detected={detected}
+          loading={loadingWorkspace}
+          onQuickOpenDetected={() => {
+            if (detected?.ltc_path) openFiles(detected.ltc_path, detected.en_path);
+          }}
+          onBrowseOpen={handleBrowseLtc}
+        />
+      ) : (
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <Sidebar
+            width={sidebarWidth}
+            stats={stats}
+            activeFilter={filter}
+            onSelectFilter={(f) => setFilter(f)}
+            onOpenBatchTranslate={() => setBatchOpen(true)}
+            onFixAllLegacy={handleFixAllLegacy}
+            onAddMissingKeys={handleAddMissingKeys}
+          />
+
+          {/* Invisible No-Border Resize Handle 1 (Sidebar <-> EntryList) */}
+          <div
+            onMouseDown={(e) => {
+              e.preventDefault();
+              startDragDivider("left", e.clientX);
+            }}
+            onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_W)}
+            title="Kéo để chỉnh độ rộng thanh trái · Nhấp đúp để đặt lại"
+            className="group relative z-20 -mx-1 flex w-2.5 shrink-0 cursor-col-resize items-center justify-center"
+          >
+            <div
+              className={`h-full w-[2px] rounded-full transition-all ${
+                draggingDivider === "left"
+                  ? "bg-emerald-400 opacity-100 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
+                  : "bg-emerald-400/70 opacity-0 group-hover:opacity-100"
+              }`}
+            />
+          </div>
+
+          <EntryList
+            width={listWidth}
+            loaded={stats.loaded}
+            filter={filter}
+            search={search}
+            searchScope={searchScope}
+            useRegex={useRegex}
+            caseSensitive={caseSensitive}
+            selectedIndex={selectedIndex}
+            revision={listRevision}
+            searchInputRef={searchInputRef}
+            onSearchChange={setSearch}
+            onSearchScopeChange={setSearchScope}
+            onToggleRegex={() => setUseRegex((v) => !v)}
+            onToggleCase={() => setCaseSensitive((v) => !v)}
+            onSelectRow={handleSelectRow}
+            onToggleBookmark={handleToggleBookmark}
+            onProvideNavigation={handleProvideNav}
+          />
+
+          {/* Invisible No-Border Resize Handle 2 (EntryList <-> Workbench) */}
+          <div
+            onMouseDown={(e) => {
+              e.preventDefault();
+              startDragDivider("right", e.clientX);
+            }}
+            onDoubleClick={() => setListWidth(DEFAULT_LIST_W)}
+            title="Kéo để chỉnh độ rộng danh sách · Nhấp đúp để đặt lại"
+            className="group relative z-20 -mx-1 flex w-2.5 shrink-0 cursor-col-resize items-center justify-center"
+          >
+            <div
+              className={`h-full w-[2px] rounded-full transition-all ${
+                draggingDivider === "right"
+                  ? "bg-emerald-400 opacity-100 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
+                  : "bg-emerald-400/70 opacity-0 group-hover:opacity-100"
+              }`}
+            />
+          </div>
+
+          <Workbench
+            detail={detail}
+            glossary={config?.glossary ?? []}
+            aiProviderLabel={aiProviderLabel}
+            onCommit={handleCommitEntry}
+            onRevert={handleRevertEntry}
+            onToggleBookmark={handleToggleBookmark}
+            onFixLegacyMale={handleFixEntryLegacy}
+            onJumpRelative={(delta) => navRef.current.jumpRelative(delta)}
+            onNotify={notify}
+            flushRef={flushDraftRef}
+          />
+        </div>
+      )}
+
+      {/* Slim Studio Status Footer (No-Border) */}
+      {stats?.loaded && (
+        <footer className="flex h-6 shrink-0 select-none items-center justify-between bg-[var(--bg-surface)] px-3.5 text-[10.5px] text-[var(--text-muted)]">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="truncate font-mono">{stats.ltc_path}</span>
+            <span className="hidden text-emerald-400/90 md:inline">
+              • Sao lưu tự động: {config?.auto_backup ? "Bật (.bak)" : "Tắt"}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-3 tabular-nums">
+            <AiAccountSwitcher
+              ai={config?.ai}
+              onSelectProfile={handleSelectActiveProfile}
+              onUpdatePoolOptions={handleUpdatePoolOptions}
+              onOpenManage={() => {
+                setSettingsTab("ai");
+                setSettingsOpen(true);
+              }}
+            />
+            <span>{stats.total.toLocaleString("vi-VN")} chuỗi</span>
+            {stats.broken_tokens > 0 && (
+              <span className="font-semibold text-rose-400">
+                {stats.broken_tokens} lỗi biến
+              </span>
+            )}
+            {stats.modified > 0 ? (
+              <span className="font-semibold text-emerald-400">
+                {stats.modified} chưa lưu
+              </span>
+            ) : (
+              <span className="text-emerald-400/80">Đã đồng bộ</span>
+            )}
+          </div>
+        </footer>
+      )}
+
+      {/* Modals */}
+      <BatchReplaceModal
+        open={replaceOpen}
+        currentFilter={filter}
+        onClose={() => setReplaceOpen(false)}
+        onApplied={async (affected) => {
+          const st = await api.getStats();
+          setStats(st);
+          setListRevision((r) => r + 1);
+          if (selectedIndex !== null) await loadEntryDetail(selectedIndex);
+          notify(
+            `Đã thay thế ${affected.toLocaleString("vi-VN")} dòng (Ctrl+Z để hoàn tác)`,
+            "success"
+          );
+        }}
+        onJumpToIndex={loadEntryDetail}
+      />
+
+      <GlossaryModal
+        open={glossaryOpen}
+        terms={config?.glossary ?? []}
+        onClose={() => setGlossaryOpen(false)}
+        onSaveTerms={handleSaveGlossary}
+      />
+
+      <BatchTranslateModal
+        open={batchOpen}
+        currentFilter={filter}
+        stats={stats}
+        ai={config?.ai}
+        onClose={() => setBatchOpen(false)}
+        onOpenSettings={() => {
+          setSettingsTab("ai");
+          setSettingsOpen(true);
+        }}
+        onCompleted={async (affected, nextStats) => {
+          setStats(nextStats);
+          setListRevision((r) => r + 1);
+          if (selectedIndex !== null) await loadEntryDetail(selectedIndex);
+          if (affected > 0) {
+            notify(
+              `Đã dịch hàng loạt ${affected.toLocaleString("vi-VN")} dòng (Ctrl+Z để hoàn tác)`,
+              "success"
+            );
+          } else {
+            notify("Không có dòng mới nào được cập nhật.", "info");
+          }
+        }}
+        onNotify={notify}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        initialTab={settingsTab}
+        config={config}
+        stats={stats}
+        onClose={() => setSettingsOpen(false)}
+        onSaveSettings={handleSaveSettings}
+        onSwitchLtc={handleBrowseLtc}
+        onSwitchEnRef={handleSwitchEnRef}
+        onSaveLtcAs={handleSaveLtcAs}
+        onExportLtf={handleExportLtf}
+        onExportJsonPatch={handleExportJsonPatch}
+        onImportPatch={handleImportPatch}
+        onNotify={notify}
+      />
+
+      {/* Unsaved Changes Guard Modal */}
+      {closeConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/68 p-4 backdrop-blur-sm"
+          onClick={() => setCloseConfirmOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-fade-slide w-full max-w-md rounded-2xl bg-[var(--bg-surface)] p-5 shadow-2xl"
+          >
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              Bạn còn {stats?.modified.toLocaleString("vi-VN")} thay đổi chưa lưu vào .ltc
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
+              Nếu thoát ngay bây giờ, các chỉnh sửa chưa đóng gói sẽ không được áp dụng vào game FM27.
+            </p>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                onClick={() => setCloseConfirmOpen(false)}
+                className="rounded-xl bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              >
+                Quay lại
+              </button>
+              <button
+                onClick={() => {
+                  try {
+                    getCurrentWindow().close();
+                  } catch {
+                    window.close();
+                  }
+                }}
+                className="rounded-xl bg-rose-500/18 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/28"
+              >
+                Thoát không lưu
+              </button>
+              <button
+                onClick={async () => {
+                  await handleSaveLtc();
+                  try {
+                    getCurrentWindow().close();
+                  } catch {
+                    window.close();
+                  }
+                }}
+                className="rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+              >
+                Lưu .ltc &amp; Thoát
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Toasts */}
+      <div className="pointer-events-none fixed top-14 right-4 z-50 flex flex-col gap-2">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className={`animate-fade-slide flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-md ${
+              t.tone === "success"
+                ? "bg-emerald-950/92 text-emerald-200"
+                : t.tone === "error"
+                ? "bg-rose-950/92 text-rose-200"
+                : "bg-slate-900/95 text-sky-200"
+            }`}
+          >
+            {t.tone === "success" ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            ) : t.tone === "error" ? (
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+            ) : (
+              <Info className="h-4 w-4 shrink-0 text-sky-400" />
+            )}
+            <span>{t.msg}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

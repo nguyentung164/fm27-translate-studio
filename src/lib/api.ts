@@ -1,0 +1,168 @@
+import { invoke } from "@tauri-apps/api/core";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import type {
+  AiProfile,
+  AiSettings,
+  AiTranslateResultDto,
+  AppConfig,
+  BatchActionResultDto,
+  CliToolStatus,
+  DetectedPaths,
+  EntryDetailDto,
+  FilterKind,
+  GlossaryTerm,
+  ProfileStatusDto,
+  QueryParams,
+  QueryResultDto,
+  ReplacePreviewDto,
+  SaveResultDto,
+  TmMatchDto,
+  UndoRedoResultDto,
+  UpdateResultDto,
+  WorkspaceStats,
+} from "./types";
+
+export const api = {
+  detectPaths: () => invoke<DetectedPaths>("detect_paths"),
+  openWorkspace: (ltcPath: string, enPath?: string | null) =>
+    invoke<WorkspaceStats>("open_workspace", {
+      ltcPath,
+      enPath: enPath ?? null,
+    }),
+  getStats: () => invoke<WorkspaceStats>("get_stats"),
+  queryEntries: (params: QueryParams) =>
+    invoke<QueryResultDto>("query_entries", { params }),
+  getEntryDetail: (index: number) =>
+    invoke<EntryDetailDto>("get_entry_detail", { index }),
+  updateEntry: (index: number, vietnamese: string) =>
+    invoke<UpdateResultDto>("update_entry", { index, vietnamese }),
+  revertEntry: (index: number) =>
+    invoke<UpdateResultDto>("revert_entry", { index }),
+  toggleBookmark: (index: number) =>
+    invoke<[boolean, WorkspaceStats]>("toggle_bookmark", { index }),
+  undo: () => invoke<UndoRedoResultDto>("undo_action"),
+  redo: () => invoke<UndoRedoResultDto>("redo_action"),
+  findTmMatches: (index: number) =>
+    invoke<TmMatchDto[]>("find_tm_matches", { index }),
+  previewLive: (text: string) => invoke<string>("preview_live", { text }),
+  fixEntryLegacyMale: (index: number) =>
+    invoke<UpdateResultDto>("fix_entry_legacy_male", { index }),
+  fixAllLegacyMale: () => invoke<BatchActionResultDto>("fix_all_legacy_male"),
+  addMissingKeys: () => invoke<BatchActionResultDto>("add_missing_keys"),
+  previewBatchReplace: (
+    find: string,
+    replace: string,
+    filter: FilterKind,
+    useRegex: boolean,
+    caseSensitive: boolean
+  ) =>
+    invoke<ReplacePreviewDto>("preview_batch_replace", {
+      find,
+      replace,
+      filter,
+      useRegex,
+      caseSensitive,
+    }),
+  applyBatchReplace: (
+    find: string,
+    replace: string,
+    filter: FilterKind,
+    useRegex: boolean,
+    caseSensitive: boolean
+  ) =>
+    invoke<BatchActionResultDto>("apply_batch_replace", {
+      find,
+      replace,
+      filter,
+      useRegex,
+      caseSensitive,
+    }),
+  saveLtc: (targetPath?: string | null) =>
+    invoke<SaveResultDto>("save_ltc_file", { targetPath: targetPath ?? null }),
+  exportLtf: (path: string) => invoke<number>("export_ltf_file", { path }),
+  exportJsonPatch: (path: string) => invoke<number>("export_json_patch", { path }),
+  importTranslations: (path: string) =>
+    invoke<BatchActionResultDto>("import_translations", { path }),
+  getConfig: () => invoke<AppConfig>("get_config"),
+  saveSettings: (autoBackup: boolean, ai: AiSettings) =>
+    invoke<AppConfig>("save_settings", { autoBackup, ai }),
+  setActiveProfile: (profileId: string) =>
+    invoke<AppConfig>("set_active_profile", { profileId }),
+  setPoolOptions: (autoRotate: boolean, roundRobin: boolean) =>
+    invoke<AppConfig>("set_pool_options", { autoRotate, roundRobin }),
+  saveGlossary: (terms: GlossaryTerm[]) =>
+    invoke<GlossaryTerm[]>("save_glossary", { terms }),
+  detectCliTools: () => invoke<CliToolStatus[]>("detect_cli_tools"),
+  getAiProfilesStatus: () => invoke<ProfileStatusDto[]>("get_ai_profiles_status"),
+  createAiProfileDir: (provider: string, profileId: string) =>
+    invoke<string>("create_ai_profile_dir", { provider, profileId }),
+  launchAiProfileLogin: (profile: AiProfile) =>
+    invoke<string>("launch_ai_profile_login", { profile }),
+  installAiCli: (provider: string) =>
+    invoke<string>("install_ai_cli", { provider }),
+  resetAiProfileCooldown: (profileId: string) =>
+    invoke<void>("reset_ai_profile_cooldown", { profileId }),
+  testProfileTranslate: (profile: AiProfile, customPrompt: string) =>
+    invoke<string>("test_profile_translate", { profile, customPrompt }),
+  aiTranslateEntry: (index: number) =>
+    invoke<AiTranslateResultDto>("ai_translate_entry", { index }),
+  cancelBatchTranslate: () => invoke<void>("cancel_batch_translate"),
+  runBatchTranslate: (filter: FilterKind, limit: number, chunkSize: number) =>
+    invoke<BatchActionResultDto>("run_batch_translate", { filter, limit, chunkSize }),
+
+  // Native File Dialogs
+  pickLtcFile: async () => {
+    const res = await open({
+      title: "Chọn file ngôn ngữ FM27 (.ltc)",
+      filters: [{ name: "FM Language Compiled", extensions: ["ltc"] }],
+    });
+    return typeof res === "string" ? res : null;
+  },
+  pickEnRefFile: async () => {
+    const res = await open({
+      title: "Chọn file gốc tiếng Anh (example.zip hoặc .ltf)",
+      filters: [{ name: "FM Language Reference", extensions: ["zip", "ltf", "ltf1"] }],
+    });
+    return typeof res === "string" ? res : null;
+  },
+  pickSaveLtcPath: async (defaultName?: string) => {
+    const res = await save({
+      title: "Lưu file ngôn ngữ FM27 (.ltc)",
+      defaultPath: defaultName,
+      filters: [{ name: "FM Language Compiled", extensions: ["ltc"] }],
+    });
+    return typeof res === "string" ? res : null;
+  },
+  pickExportLtfPath: async (defaultName?: string) => {
+    const res = await save({
+      title: "Xuất file văn bản nguồn (.ltf)",
+      defaultPath: defaultName,
+      filters: [{ name: "FM Language Text File", extensions: ["ltf"] }],
+    });
+    return typeof res === "string" ? res : null;
+  },
+  pickExportJsonPath: async (defaultName?: string) => {
+    const res = await save({
+      title: "Xuất gói bản sửa JSON (.json)",
+      defaultPath: defaultName,
+      filters: [{ name: "JSON Patch", extensions: ["json"] }],
+    });
+    return typeof res === "string" ? res : null;
+  },
+  pickImportFile: async () => {
+    const res = await open({
+      title: "Nhập bản dịch từ .ltf, .zip hoặc JSON Patch",
+      filters: [
+        { name: "FM Translation / Patch", extensions: ["json", "ltf", "ltf1", "zip"] },
+      ],
+    });
+    return typeof res === "string" ? res : null;
+  },
+  pickDirectory: async (title?: string) => {
+    const res = await open({
+      directory: true,
+      title: title ?? "Chọn thư mục lưu phiên đăng nhập CLI",
+    });
+    return typeof res === "string" ? res : null;
+  },
+};
