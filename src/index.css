@@ -5,6 +5,7 @@
     color-scheme: dark;
     --bg-canvas: #090c12;
     --bg-surface: #0e131c;
+    --bg-rail: #131c2b;
     --bg-card: #131a26;
     --bg-elevated: #192233;
     --bg-input: #0b0f17;
@@ -22,6 +23,7 @@
     color-scheme: light;
     --bg-canvas: #edf1f7;
     --bg-surface: #f6f8fc;
+    --bg-rail: #e2e9f4;
     --bg-card: #ffffff;
     --bg-elevated: #e6ecf5;
     --bg-input: #eef2f8;
