@@ -324,7 +324,7 @@ def run_loaded_suite(browser, base_url, width, height, dark_mode):
     page.wait_for_timeout(200)
 
     # 5. QA -> UI Overflow + AI Shorten + Save
-    page.locator("aside button:has-text('QA')").click()
+    page.locator("aside button[data-page='qa']").click()
     page.wait_for_timeout(200)
     page.locator("button:has-text('Tràn UI')").click()
     page.wait_for_selector("text=Tràn cao (2.996)", timeout=5000)
@@ -340,20 +340,20 @@ def run_loaded_suite(browser, base_url, width, height, dark_mode):
     assert_no_horizontal_overflow(page, f"DeepQA({tag})")
 
     # 7. Batch Studio restored drafts
-    page.locator("aside button:has-text('Dịch AI')").click()
+    page.locator("aside button[data-page='batch']").click()
     page.wait_for_selector("text=Tự điền TM 100% trước", timeout=5000)
     page.locator("text=Goalkeeper >> visible=true").first.wait_for(timeout=5000)
     assert_no_horizontal_overflow(page, f"BatchStudio({tag})")
 
     # 8. Glossary I/O
-    page.locator("aside button:has-text('Từ điển')").click()
+    page.locator("aside button[data-page='glossary']").click()
     page.wait_for_selector("text=Nhập .json/.csv", timeout=5000)
     page.locator("button:has-text('Nhập .json/.csv')").click()
     page.wait_for_selector("text=Mezzala", timeout=5000)
     assert_no_horizontal_overflow(page, f"Glossary({tag})")
 
     # 9. Settings -> Files -> CSV export
-    page.locator("aside button:has-text('Cài đặt')").click()
+    page.locator("aside button[data-page='settings']").click()
     page.wait_for_timeout(200)
     page.locator("button:has-text('Tệp')").first.click()
     page.wait_for_selector("text=Xuất CSV (lọc)", timeout=5000)
