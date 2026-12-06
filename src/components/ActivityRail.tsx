@@ -173,12 +173,6 @@ export const ActivityRail: React.FC<ActivityRailProps> = ({
         key={item.id}
         className="group relative flex w-full items-center justify-center px-1"
       >
-        {isActive && (
-          <span
-            aria-hidden="true"
-            className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.55)]"
-          />
-        )}
         <button
           type="button"
           onClick={() => onSelectPage(item.id)}
@@ -187,7 +181,7 @@ export const ActivityRail: React.FC<ActivityRailProps> = ({
           aria-current={isActive ? "page" : undefined}
           className={`relative flex w-full flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 transition-all duration-150 focus:outline-none focus-visible:shadow-[0_0_0_2px_rgba(16,185,129,0.5)] ${
             isActive
-              ? "bg-[var(--bg-active)] text-emerald-400 shadow-[0_0_0_1px_rgba(16,185,129,0.2)]"
+              ? "bg-[var(--bg-active)] text-emerald-400"
               : isBatchBackgroundActive
               ? "bg-violet-500/14 text-violet-300 hover:bg-violet-500/22"
               : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"

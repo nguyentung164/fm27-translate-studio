@@ -231,13 +231,9 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
     >
       {/* Header (Compact) */}
       <div
-        className={`bg-[var(--bg-card)]/60 ${asPage ? "px-5 py-2.5" : "px-5 py-3"}`}
+        className={`bg-[var(--bg-card)]/60 ${asPage ? "px-4 py-2.5" : "px-5 py-3"}`}
       >
-        <div
-          className={`flex flex-wrap items-center justify-between gap-2 ${
-            asPage ? "mx-auto w-full max-w-5xl" : ""
-          }`}
-        >
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
               <BookOpen className="h-3.5 w-3.5" />
@@ -266,11 +262,11 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
         </div>
       </div>
 
-      {/* Main Content (Compact) */}
+      {/* Main Content (Compact Full-Width) */}
       <div
         className={
           asPage
-            ? "mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-2.5 px-5 py-3"
+            ? "flex min-h-0 w-full flex-1 flex-col gap-2.5 px-4 py-3"
             : "flex min-h-0 flex-1 flex-col"
         }
       >

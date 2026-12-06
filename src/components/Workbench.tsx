@@ -426,11 +426,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
     <main className="studio-scroll flex min-w-0 flex-1 flex-col overflow-y-auto bg-[var(--bg-canvas)]">
       {/* Top Action & Metadata Bar (Compact No-Border) */}
       <div className="sticky top-0 z-10 shrink-0 bg-[var(--bg-surface)]/88 px-3.5 py-1.5 backdrop-blur-md">
-        <div
-          className={`flex flex-wrap items-center justify-between gap-2 ${
-            zenMode ? "mx-auto w-full max-w-4xl" : "w-full"
-          }`}
-        >
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {zenMode && (
             <button
@@ -535,12 +531,8 @@ export const Workbench: React.FC<WorkbenchProps> = ({
         </div>
       </div>
 
-      {/* Main Editor Body (Compact Density) */}
-      <div
-        className={`flex flex-1 flex-col gap-2.5 p-3.5 ${
-          zenMode ? "mx-auto w-full max-w-4xl" : ""
-        }`}
-      >
+      {/* Main Editor Body (Compact Full-Width) */}
+      <div className="flex w-full flex-1 flex-col gap-2.5 p-3.5">
         {/* Developer Context Comment Banner */}
         {detail.comment && (
           <div className="animate-fade-slide flex items-center gap-2 rounded-xl bg-sky-500/10 px-3 py-2">

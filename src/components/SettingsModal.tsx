@@ -585,15 +585,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           : "animate-fade-slide flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
       }
     >
-      {/* Top Header + Clean Tonal Tab Switcher (Compact) */}
+      {/* Top Header + Clean Tonal Tab Switcher (Compact Full-Width) */}
       <div
-        className={`bg-[var(--bg-card)]/65 ${asPage ? "px-5 py-2.5" : "px-5 py-3"}`}
+        className={`bg-[var(--bg-card)]/65 ${asPage ? "px-4 py-2.5" : "px-5 py-3"}`}
       >
-        <div
-          className={`flex flex-wrap items-center justify-between gap-2 ${
-            asPage ? "mx-auto w-full max-w-6xl" : ""
-          }`}
-        >
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/16 text-emerald-400">
               <Settings className="h-3.5 w-3.5" />
@@ -646,13 +642,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
       </div>
 
-      {/* Body (Compact) */}
+      {/* Body (Compact Full-Width) */}
       <div
         className={`studio-scroll flex-1 overflow-y-auto ${
-          asPage ? "px-5 py-3" : "p-4"
+          asPage ? "px-4 py-3" : "p-4"
         }`}
       >
-        <div className={asPage ? "mx-auto w-full max-w-6xl" : ""}>
+        <div className="w-full">
           {tab === "ai" ? (
             <div className="space-y-2.5">
               {/* CLI Installation Strip */}
@@ -1557,13 +1553,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
       {/* Footer */}
       <div
-        className={`bg-[var(--bg-card)]/65 ${asPage ? "px-5 py-2.5" : "px-5 py-2.5"}`}
+        className={`bg-[var(--bg-card)]/65 ${asPage ? "px-4 py-2.5" : "px-5 py-2.5"}`}
       >
-        <div
-          className={`flex items-center justify-between gap-2 ${
-            asPage ? "mx-auto w-full max-w-6xl" : ""
-          }`}
-        >
+        <div className="flex w-full items-center justify-between gap-2">
           <div className="text-[11px] text-[var(--text-muted)]">
             Hồ sơ đang chọn mặc định:{" "}
             <span className="font-semibold text-emerald-300">

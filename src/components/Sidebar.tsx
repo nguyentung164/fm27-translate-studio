@@ -261,9 +261,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                {active && (
-                  <span className="absolute left-0 top-1 bottom-1 w-[3px] rounded-r-full bg-emerald-400" />
-                )}
                 <span className="flex min-w-0 items-center gap-2">
                   <span className="shrink-0 opacity-90">{item.icon}</span>
                   <span className="truncate">{item.label}</span>
@@ -317,9 +314,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    {active && (
-                      <span className="absolute left-0 top-1 bottom-1 w-[3px] rounded-r-full bg-sky-400" />
-                    )}
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="shrink-0 opacity-90">{item.icon}</span>
                       <span className="truncate">{item.label}</span>

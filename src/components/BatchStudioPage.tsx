@@ -1864,8 +1864,8 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
         {/* Scrollable Review Body */}
         <div ref={reviewScrollRef} className="studio-scroll flex-1 overflow-y-auto p-3">
           {draftItems.length === 0 ? (
-            <div className="flex h-full min-h-[380px] items-center justify-center p-4">
-              <div className="animate-fade-slide w-full max-w-xl rounded-2xl bg-[var(--bg-card)] p-6 shadow-[var(--card-shadow)]">
+            <div className="flex h-full min-h-[360px] items-center justify-center p-2">
+              <div className="animate-fade-slide w-full max-w-3xl rounded-2xl bg-[var(--bg-card)] p-5 shadow-[var(--card-shadow)]">
                 <div className="flex items-center gap-3">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-violet-500/16 text-violet-300">
                     {running ? (
