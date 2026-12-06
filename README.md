@@ -2,6 +2,21 @@
 
 Công cụ biên tập và Việt hóa chuyên dụng cho **Football Manager 27** (đọc/ghi trực tiếp file nhị phân `.ltc`, đối chiếu bản gốc `.ltf` / `example.zip`), xây dựng trên **Tauri v2 + Rust + React 19 + TypeScript + Tailwind CSS v4** với giao diện tối giản **100% No-Border**.
 
+![FM27 Việt Hóa Studio — Giao diện chính](docs/screenshots/main-workbench.png)
+
+## Giao diện tính năng nổi bật
+
+### Kho tài khoản AI đa luồng (Multi-Account AI Pool)
+Quản lý nhiều tài khoản **Google Gemini CLI** tách phiên độc lập (`GEMINI_CLI_HOME`), nhiều **Gemini API Key**, **Codex CLI (`CODEX_HOME`)**, **Claude CLI (`CLAUDE_CONFIG_DIR`)** và kiểm tra kết nối trực tiếp từng hồ sơ.
+
+![Kho tài khoản AI đa luồng](docs/screenshots/ai-pool-settings.png)
+
+### Chuyển nhanh tài khoản 1 chạm & Dịch hàng loạt tự xoay acc
+
+| Chuyển nhanh tài khoản AI (góc dưới phải) | Dịch hàng loạt có tự xoay acc khi 429 / Quota |
+| :---: | :---: |
+| ![Chuyển nhanh tài khoản AI](docs/screenshots/quick-switcher.png) | ![Dịch hàng loạt bằng AI đa tài khoản](docs/screenshots/batch-translate.png) |
+
 ## Tính năng chính
 
 - **Đọc / Ghi `.ltc` chuẩn xác từng byte**: bảo toàn toàn bộ ~198.000 chuỗi, hỗ trợ sao lưu tự động `.bak` trước khi ghi đè (`backups_fm27_studio/`).
