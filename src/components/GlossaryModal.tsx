@@ -1,16 +1,27 @@
-import React, { useMemo, useState } from "react";
-import { BookOpen, Plus, Search, Trash2, X } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertCircle,
+  BookOpen,
+  CheckCircle2,
+  Loader2,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { GlossaryTerm } from "../lib/types";
 
 interface GlossaryModalProps {
   open: boolean;
+  asPage?: boolean;
   terms: GlossaryTerm[];
-  onClose: () => void;
+  onClose?: () => void;
   onSaveTerms: (terms: GlossaryTerm[]) => Promise<void>;
 }
 
 export const GlossaryModal: React.FC<GlossaryModalProps> = ({
   open,
+  asPage = false,
   terms,
   onClose,
   onSaveTerms,
@@ -20,12 +31,43 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
   const [newEn, setNewEn] = useState("");
   const [newVi, setNewVi] = useState("");
   const [newCat, setNewCat] = useState("Thuật ngữ");
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    tone: "success" | "error";
+    text: string;
+  } | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showFeedback = (tone: "success" | "error", text: string) => {
+    setFeedback({ tone, text });
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setFeedback(null);
+      feedbackTimerRef.current = null;
+    }, 3200);
+  };
 
   const categories = useMemo(() => {
     const s = new Set<string>(["Tất cả"]);
     terms.forEach((t) => s.add(t.category || "Khác"));
     return Array.from(s);
   }, [terms]);
+
+  useEffect(() => {
+    if (catFilter !== "Tất cả" && !categories.includes(catFilter)) {
+      setCatFilter("Tất cả");
+    }
+  }, [categories, catFilter]);
 
   const filtered = useMemo(() => {
     const low = q.trim().toLowerCase();
@@ -43,36 +85,87 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
   if (!open) return null;
 
   const handleAdd = async () => {
-    if (!newEn.trim() || !newVi.trim()) return;
+    const trimmedEn = newEn.trim();
+    const trimmedVi = newVi.trim();
+    const trimmedCat = newCat.trim() || "Thuật ngữ";
+    if (!trimmedEn || !trimmedVi || saving) return;
+
     const updated = [
       {
-        en: newEn.trim(),
-        vi: newVi.trim(),
-        category: newCat.trim() || "Thuật ngữ",
+        en: trimmedEn,
+        vi: trimmedVi,
+        category: trimmedCat,
         note: "",
       },
       ...terms,
     ];
-    await onSaveTerms(updated);
-    setNewEn("");
-    setNewVi("");
+    setSaving(true);
+    try {
+      await onSaveTerms(updated);
+      setNewEn("");
+      setNewVi("");
+      showFeedback("success", `Đã lưu thuật ngữ "${trimmedEn}" → "${trimmedVi}"`);
+    } catch (err) {
+      showFeedback("error", `Lưu thuật ngữ thất bại: ${String(err)}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleDelete = async (enToRemove: string) => {
+    if (saving) return;
     const updated = terms.filter((t) => t.en !== enToRemove);
-    await onSaveTerms(updated);
+    setSaving(true);
+    try {
+      await onSaveTerms(updated);
+      showFeedback("success", `Đã xóa "${enToRemove}" và lưu từ điển`);
+    } catch (err) {
+      showFeedback("error", `Không thể xóa thuật ngữ: ${String(err)}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/68 p-4 backdrop-blur-sm"
-      onClick={onClose}
+  const feedbackBadge = saving ? (
+    <span className="flex items-center gap-1.5 rounded-xl bg-sky-500/16 px-2.5 py-1 text-[11px] font-medium text-sky-300">
+      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      <span>Đang lưu từ điển...</span>
+    </span>
+  ) : feedback ? (
+    <span
+      className={`animate-fade-slide flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-medium ${
+        feedback.tone === "success"
+          ? "bg-emerald-500/16 text-emerald-300"
+          : "bg-rose-500/16 text-rose-300"
+      }`}
     >
+      {feedback.tone === "success" ? (
+        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+      ) : (
+        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+      )}
+      <span className="max-w-[320px] truncate">{feedback.text}</span>
+    </span>
+  ) : null;
+
+  const panelContent = (
+    <div
+      onClick={asPage ? undefined : (e) => e.stopPropagation()}
+      className={
+        asPage
+          ? "flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-canvas)]"
+          : "animate-fade-slide flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
+      }
+    >
+      {/* Header */}
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="animate-fade-slide flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
+        className={`bg-[var(--bg-card)]/60 ${asPage ? "px-6 py-4" : "px-5 py-3.5"}`}
       >
-        <div className="flex items-center justify-between bg-[var(--bg-card)]/60 px-5 py-3.5">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 ${
+            asPage ? "mx-auto w-full max-w-5xl" : ""
+          }`}
+        >
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
               <BookOpen className="h-4 w-4" />
@@ -86,67 +179,116 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
 
-        <div className="grid grid-cols-1 gap-2 bg-[var(--bg-card)]/35 p-4 sm:grid-cols-[1fr_1fr_110px_auto]">
+          <div className="flex items-center gap-2">
+            {feedbackBadge}
+            {!asPage && (
+              <button
+                onClick={onClose}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content */}
+      <div
+        className={
+          asPage
+            ? "mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-4 px-6 py-5"
+            : "flex min-h-0 flex-1 flex-col"
+        }
+      >
+        {/* Add Term Form */}
+        <div
+          className={
+            asPage
+              ? "grid grid-cols-1 gap-2.5 rounded-2xl bg-[var(--bg-card)] p-4 sm:grid-cols-[1fr_1fr_150px_auto]"
+              : "grid grid-cols-1 gap-2 bg-[var(--bg-card)]/35 p-4 sm:grid-cols-[1fr_1fr_110px_auto]"
+          }
+        >
           <input
             type="text"
             value={newEn}
+            disabled={saving}
             onChange={(e) => setNewEn(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleAdd()}
             placeholder="Thuật ngữ EN (VD: Mezzala)"
-            className="h-8 rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] focus:outline-none"
+            className={`${
+              asPage ? "h-9" : "h-8"
+            } rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] focus:shadow-[0_0_0_2px_rgba(16,185,129,0.28)] focus:outline-none disabled:opacity-60`}
           />
           <input
             type="text"
             value={newVi}
+            disabled={saving}
             onChange={(e) => setNewVi(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleAdd()}
             placeholder="Nghĩa tiếng Việt chuẩn"
-            className="h-8 rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] focus:outline-none"
+            className={`${
+              asPage ? "h-9" : "h-8"
+            } rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] focus:shadow-[0_0_0_2px_rgba(16,185,129,0.28)] focus:outline-none disabled:opacity-60`}
           />
           <input
             type="text"
             value={newCat}
+            disabled={saving}
             onChange={(e) => setNewCat(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleAdd()}
             placeholder="Nhóm"
-            className="h-8 rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] focus:outline-none"
+            className={`${
+              asPage ? "h-9" : "h-8"
+            } rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] focus:shadow-[0_0_0_2px_rgba(245,158,11,0.28)] focus:outline-none disabled:opacity-60`}
           />
           <button
             onClick={handleAdd}
-            disabled={!newEn.trim() || !newVi.trim()}
-            className="flex h-8 items-center justify-center gap-1 rounded-xl bg-emerald-500 px-3 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-40"
+            disabled={saving || !newEn.trim() || !newVi.trim()}
+            className={`flex ${
+              asPage ? "h-9 px-4" : "h-8 px-3"
+            } items-center justify-center gap-1.5 rounded-xl bg-emerald-500 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-40`}
           >
-            <Plus className="h-3.5 w-3.5" />
+            {saving ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Plus className="h-3.5 w-3.5" />
+            )}
             <span>Thêm</span>
           </button>
         </div>
 
-        <div className="space-y-2 px-4 py-3">
-          <div className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]" />
-            <input
-              type="text"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Lọc thuật ngữ..."
-              className="h-8 w-full rounded-xl bg-[var(--bg-card)] pl-8 pr-3 text-xs text-[var(--text-primary)] focus:outline-none"
-            />
+        {/* Search & Category Filters */}
+        <div className={asPage ? "space-y-2.5" : "space-y-2 px-4 py-3"}>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex min-w-0 flex-1 items-center">
+              <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]" />
+              <input
+                type="text"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Lọc thuật ngữ theo tiếng Anh, tiếng Việt hoặc ghi chú..."
+                className={`${
+                  asPage ? "h-9" : "h-8"
+                } w-full rounded-xl bg-[var(--bg-card)] pl-8 pr-3 text-xs text-[var(--text-primary)] focus:shadow-[0_0_0_2px_rgba(245,158,11,0.24)] focus:outline-none`}
+              />
+            </div>
+            {asPage && (
+              <span className="tabular-nums shrink-0 rounded-xl bg-[var(--bg-card)] px-3 py-2 text-[11px] font-medium text-[var(--text-muted)]">
+                Hiển thị {filtered.length} / {terms.length} mục
+              </span>
+            )}
           </div>
-          <div className="flex flex-wrap gap-1">
+          <div className="flex flex-wrap gap-1.5">
             {categories.map((c) => (
               <button
                 key={c}
                 onClick={() => setCatFilter(c)}
-                className={`rounded-lg px-2.5 py-0.5 text-[11px] font-medium transition ${
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
                   catFilter === c
                     ? "bg-amber-500/20 text-amber-300"
-                    : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                    : "bg-[var(--bg-card)]/60 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {c}
@@ -155,34 +297,71 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
           </div>
         </div>
 
-        <div className="studio-scroll flex-1 overflow-y-auto px-4 pb-4">
-          <div className="space-y-1">
-            {filtered.map((t, idx) => (
-              <div
-                key={`${t.en}-${idx}`}
-                className="group flex items-center justify-between gap-3 rounded-xl bg-[var(--bg-card)] px-3.5 py-2 text-xs transition hover:bg-[var(--bg-elevated)]"
-              >
-                <div className="grid min-w-0 flex-1 grid-cols-[1fr_1fr_auto] items-center gap-3">
-                  <span className="truncate font-medium text-[var(--text-secondary)]">
-                    {t.en}
-                  </span>
-                  <span className="truncate font-semibold text-emerald-300">{t.vi}</span>
-                  <span className="rounded-md bg-slate-500/14 px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
-                    {t.category}
-                  </span>
-                </div>
-                <button
-                  onClick={() => handleDelete(t.en)}
-                  title="Xóa thuật ngữ này"
-                  className="rounded-lg p-1 text-[var(--text-muted)] opacity-0 transition group-hover:opacity-100 hover:bg-rose-500/18 hover:text-rose-400"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+        {/* Terms List */}
+        <div
+          className={`studio-scroll min-h-0 flex-1 overflow-y-auto ${
+            asPage ? "pr-1 pb-2" : "px-4 pb-4"
+          }`}
+        >
+          {filtered.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl bg-[var(--bg-card)]/70 px-6 py-12 text-center">
+              <BookOpen className="mb-2 h-6 w-6 text-[var(--text-muted)] opacity-60" />
+              <div className="text-xs font-medium text-[var(--text-secondary)]">
+                {terms.length === 0
+                  ? "Từ điển thuật ngữ hiện đang trống"
+                  : "Không tìm thấy thuật ngữ phù hợp với bộ lọc"}
               </div>
-            ))}
-          </div>
+              <div className="mt-1 text-[11px] text-[var(--text-muted)]">
+                {terms.length === 0
+                  ? "Thêm thuật ngữ mới ở phía trên để tự động gợi ý trong khung dịch."
+                  : "Thử xóa từ khóa tìm kiếm hoặc chọn nhóm Tất cả."}
+              </div>
+            </div>
+          ) : (
+            <div className={asPage ? "space-y-1.5" : "space-y-1"}>
+              {filtered.map((t, idx) => (
+                <div
+                  key={`${t.en}-${idx}`}
+                  className={`group flex items-center justify-between gap-3 rounded-xl bg-[var(--bg-card)] text-xs transition hover:bg-[var(--bg-elevated)] ${
+                    asPage ? "px-4 py-2.5" : "px-3.5 py-2"
+                  }`}
+                >
+                  <div className="grid min-w-0 flex-1 grid-cols-[1fr_1fr_auto] items-center gap-3">
+                    <span className="truncate font-medium text-[var(--text-secondary)]">
+                      {t.en}
+                    </span>
+                    <span className="truncate font-semibold text-emerald-300">{t.vi}</span>
+                    <span className="rounded-md bg-slate-500/14 px-2 py-0.5 text-[10px] text-[var(--text-muted)]">
+                      {t.category}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => handleDelete(t.en)}
+                    disabled={saving}
+                    title="Xóa thuật ngữ này"
+                    className="rounded-lg p-1 text-[var(--text-muted)] opacity-0 transition group-hover:opacity-100 hover:bg-rose-500/18 hover:text-rose-400 disabled:opacity-30"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
+    </div>
+  );
+
+  if (asPage) {
+    return panelContent;
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/68 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      {panelContent}
     </div>
   );
 };

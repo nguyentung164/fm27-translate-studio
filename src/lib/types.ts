@@ -1,3 +1,11 @@
+export type StudioPageId =
+  | "editor"
+  | "batch"
+  | "qa"
+  | "maintenance"
+  | "glossary"
+  | "settings";
+
 export type FilterKind =
   | "all"
   | "untranslated"
@@ -203,6 +211,22 @@ export interface AiTranslateResultDto {
   rotated_from: string | null;
 }
 
+export interface BatchDraftItemDto {
+  index: number;
+  key_id: number;
+  english: string;
+  before_vi: string;
+  after_vi: string;
+  comment: string;
+  qa_passed: boolean;
+  missing_tokens: string[];
+  extra_tokens: string[];
+  syntax_errors: string[];
+  profile_name: string;
+  worker_id: number;
+  error: string | null;
+}
+
 export interface BatchProgressEvent {
   done: number;
   total: number;
@@ -218,6 +242,7 @@ export interface BatchProgressEvent {
   worker_id?: number;
   worker_profile?: string;
   worker_state?: string;
+  new_items?: BatchDraftItemDto[];
 }
 
 export interface AppConfig {

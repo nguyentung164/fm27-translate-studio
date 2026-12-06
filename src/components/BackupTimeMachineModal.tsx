@@ -23,7 +23,8 @@ import { TokenText } from "./TokenText";
 
 interface BackupTimeMachineModalProps {
   open: boolean;
-  onClose: () => void;
+  asPage?: boolean;
+  onClose?: () => void;
   onRestored: (affected: number, stats: WorkspaceStats) => Promise<void>;
   onNotify: (msg: string, tone?: "success" | "info" | "error") => void;
 }
@@ -36,6 +37,7 @@ function formatSizeMb(bytes: number): string {
 
 export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
   open,
+  asPage = false,
   onClose,
   onRestored,
   onNotify,
@@ -123,15 +125,15 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
   }, [open, selectedPath, diffRefreshTick]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || asPage) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !restoring && !deletingPath) {
-        onClose();
+        onClose?.();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, restoring, deletingPath, onClose]);
+  }, [open, asPage, restoring, deletingPath, onClose]);
 
   if (!open) return null;
 
@@ -175,7 +177,11 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
         `Đã khôi phục ${res.affected.toLocaleString("vi-VN")} dòng từ ${selectedBackup.file_name} (Ctrl+Z hoàn tác được).`,
         "success"
       );
-      onClose();
+      if (asPage) {
+        setDiffRefreshTick((t) => t + 1);
+      } else {
+        onClose?.();
+      }
     } catch (err) {
       onNotify(`Không thể khôi phục bản sao lưu: ${String(err)}`, "error");
     } finally {
@@ -183,17 +189,8 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
     }
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
-      onClick={() => {
-        if (!restoring && !deletingPath) onClose();
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="animate-fade-slide flex h-[86vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
-      >
+  const content = (
+    <>
         {/* Header */}
         <div className="flex items-center justify-between bg-[var(--bg-card)]/65 px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -226,13 +223,15 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
               />
               <span>Làm mới</span>
             </button>
-            <button
-              onClick={onClose}
-              disabled={restoring || Boolean(deletingPath)}
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            {!asPage && (
+              <button
+                onClick={onClose}
+                disabled={restoring || Boolean(deletingPath)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -256,7 +255,13 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
             </p>
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-4 md:grid-cols-[310px_1fr]">
+          <div
+            className={`grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-4 ${
+              asPage
+                ? "md:grid-cols-[340px_1fr] xl:grid-cols-[380px_1fr]"
+                : "md:grid-cols-[310px_1fr]"
+            }`}
+          >
             {/* Left Snapshot List */}
             <div className="studio-scroll flex min-h-0 flex-col gap-1.5 overflow-y-auto rounded-2xl bg-[var(--bg-card)]/55 p-2">
               <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -547,6 +552,29 @@ export const BackupTimeMachineModal: React.FC<BackupTimeMachineModalProps> = ({
             </div>
           </div>
         )}
+    </>
+  );
+
+  if (asPage) {
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-canvas)]">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
+      onClick={() => {
+        if (!restoring && !deletingPath) onClose?.();
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="animate-fade-slide flex h-[86vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
+      >
+        {content}
       </div>
     </div>
   );

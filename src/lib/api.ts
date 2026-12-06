@@ -17,6 +17,7 @@ import type {
   PatchAnalysisDto,
   PolishResultDto,
   ProfileStatusDto,
+  QaReport,
   QueryParams,
   QueryResultDto,
   ReplacePreviewDto,
@@ -119,7 +120,8 @@ export const api = {
     limit: number,
     chunkSize: number,
     concurrency = 1,
-    topic: TopicKind = "all"
+    topic: TopicKind = "all",
+    autoApply = false
   ) =>
     invoke<BatchActionResultDto>("run_batch_translate", {
       filter,
@@ -127,7 +129,12 @@ export const api = {
       chunkSize,
       concurrency,
       topic,
+      autoApply,
     }),
+  applyBatchDrafts: (updates: [number, string][]) =>
+    invoke<BatchActionResultDto>("apply_batch_drafts", { updates }),
+  checkQaText: (english: string, vietnamese: string) =>
+    invoke<QaReport>("check_qa_text", { english, vietnamese }),
   aiPolishEntry: (index: number) =>
     invoke<PolishResultDto>("ai_polish_entry", { index }),
   aiRepairBrokenTokens: (limit: number) =>

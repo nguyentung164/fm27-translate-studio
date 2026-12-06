@@ -1062,7 +1062,11 @@ impl WorkspaceState {
         }
         let count = changes.len();
         if count > 0 {
-            self.undo_stack.push(UndoBatch { label, changes });
+            let final_label = label.replace("{count}", &count.to_string());
+            self.undo_stack.push(UndoBatch {
+                label: final_label,
+                changes,
+            });
             self.redo_stack.clear();
         }
         count

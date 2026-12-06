@@ -43,10 +43,11 @@ import type {
 
 interface SettingsModalProps {
   open: boolean;
+  asPage?: boolean;
   initialTab?: "ai" | "files";
   config: AppConfig | null;
   stats: WorkspaceStats | null;
-  onClose: () => void;
+  onClose?: () => void;
   onSaveSettings: (autoBackup: boolean, ai: AiSettings, silent?: boolean) => Promise<void>;
   onSwitchLtc: () => void;
   onSwitchEnRef: () => void;
@@ -132,6 +133,7 @@ function makeProfileId(provider: AiProviderId): string {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
+  asPage = false,
   initialTab = "ai",
   config,
   stats,
@@ -173,6 +175,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [bulkKeysText, setBulkKeysText] = useState<string>("");
   const [bulkImportingKeys, setBulkImportingKeys] = useState(false);
   const wasOpenRef = useRef(false);
+  const hydratedConfigRef = useRef(false);
   const aiRef = useRef<AiSettings>(ai);
   const autoBackupRef = useRef<boolean>(autoBackup);
   autoBackupRef.current = autoBackup;
@@ -225,6 +228,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false;
+      hydratedConfigRef.current = false;
       testReqIdRef.current += 1;
       setTesting(false);
       return;
@@ -233,6 +237,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       wasOpenRef.current = true;
       setTab(initialTab);
       if (config) {
+        hydratedConfigRef.current = true;
         setAutoBackup(config.auto_backup);
         autoBackupRef.current = config.auto_backup;
         aiRef.current = config.ai;
@@ -247,8 +252,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setTestResult(null);
       setShowKey(false);
       refreshSystemStatus();
+    } else if (!hydratedConfigRef.current && config) {
+      hydratedConfigRef.current = true;
+      setAutoBackup(config.auto_backup);
+      autoBackupRef.current = config.auto_backup;
+      aiRef.current = config.ai;
+      setAi(config.ai);
+      const initialSelected =
+        config.ai.active_profile_id || config.ai.profiles[0]?.id || "";
+      selectedIdRef.current = initialSelected;
+      setSelectedId(initialSelected);
     }
   }, [open, initialTab, config]);
+
+  useEffect(() => {
+    if (asPage && open) {
+      setTab(initialTab);
+    }
+  }, [asPage, open, initialTab]);
 
   const statusMap = useMemo(() => {
     const map = new Map<string, ProfileStatusDto>();
@@ -540,7 +561,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }));
     await saveChainRef.current;
     await onSaveSettings(autoBackupRef.current, normalized, false);
-    onClose();
+    if (!asPage) {
+      onClose?.();
+    }
   };
 
   const clampedBulkCliCount = Math.max(
@@ -553,17 +576,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const selectedStatus = selectedProfile ? statusMap.get(selectedProfile.id) : null;
   const selectedCliTool = selectedProfile ? cliMap.get(selectedProfile.provider) : null;
 
-  return (
+  const panelContent = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
-      onClick={onClose}
+      onClick={asPage ? undefined : (e) => e.stopPropagation()}
+      className={
+        asPage
+          ? "flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-canvas)]"
+          : "animate-fade-slide flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
+      }
     >
+      {/* Top Header + Clean Tonal Tab Switcher */}
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="animate-fade-slide flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
+        className={`bg-[var(--bg-card)]/65 ${asPage ? "px-6 py-4" : "px-5 py-3.5"}`}
       >
-        {/* Top Modal Header + Clean Tonal Tab Switcher */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-card)]/65 px-5 py-3.5">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 ${
+            asPage ? "mx-auto w-full max-w-6xl" : ""
+          }`}
+        >
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/16 text-emerald-400">
               <Settings className="h-4 w-4" />
@@ -604,17 +634,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             </div>
 
-            <button
-              onClick={onClose}
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            {!asPage && (
+              <button
+                onClick={onClose}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
+      </div>
 
-        {/* Body */}
-        <div className="studio-scroll flex-1 overflow-y-auto p-5">
+      {/* Body */}
+      <div
+        className={`studio-scroll flex-1 overflow-y-auto ${
+          asPage ? "px-6 py-5" : "p-5"
+        }`}
+      >
+        <div className={asPage ? "mx-auto w-full max-w-6xl" : ""}>
           {tab === "ai" ? (
             <div className="space-y-4">
               {/* CLI Installation Strip */}
@@ -872,7 +910,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </span>
                   </div>
 
-                  <div className="studio-scroll max-h-[340px] space-y-1.5 overflow-y-auto pr-0.5">
+                  <div
+                    className={`studio-scroll space-y-1.5 overflow-y-auto pr-0.5 ${
+                      asPage ? "max-h-[480px]" : "max-h-[340px]"
+                    }`}
+                  >
                     {ai.profiles.map((p) => {
                       const meta = PROVIDER_META[p.provider];
                       const st = statusMap.get(p.id);
@@ -1511,9 +1553,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           )}
         </div>
+      </div>
 
-        {/* Modal Footer */}
-        <div className="flex items-center justify-between gap-2 bg-[var(--bg-card)]/65 px-5 py-3">
+      {/* Footer */}
+      <div
+        className={`bg-[var(--bg-card)]/65 ${asPage ? "px-6 py-3.5" : "px-5 py-3"}`}
+      >
+        <div
+          className={`flex items-center justify-between gap-2 ${
+            asPage ? "mx-auto w-full max-w-6xl" : ""
+          }`}
+        >
           <div className="text-[11px] text-[var(--text-muted)]">
             Hồ sơ đang chọn mặc định:{" "}
             <span className="font-semibold text-emerald-300">
@@ -1526,12 +1576,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              onClick={onClose}
-              className="rounded-xl bg-[var(--bg-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-            >
-              Đóng
-            </button>
+            {!asPage && (
+              <button
+                onClick={onClose}
+                className="rounded-xl bg-[var(--bg-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              >
+                Đóng
+              </button>
+            )}
             <button
               onClick={handleSave}
               className="rounded-xl bg-emerald-500 px-4 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
@@ -1541,6 +1593,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
       </div>
+    </div>
+  );
+
+  if (asPage) {
+    return panelContent;
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      {panelContent}
     </div>
   );
 };

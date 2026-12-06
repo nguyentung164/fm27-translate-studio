@@ -130,6 +130,7 @@ html.light .fm-pitch-card {
 html.light
   :is(
     .text-emerald-300,
+    .text-emerald-300\/90,
     .text-emerald-200,
     .text-emerald-200\/95,
     .text-emerald-400\/90,
@@ -141,9 +142,9 @@ html.light .text-emerald-400:not(.fm-dark-surface):not(.fm-dark-surface *) {
   color: #059669;
 }
 html.light
-  :is(.text-sky-300, .text-sky-200, .text-sky-400\/80):not(.fm-dark-surface):not(
-    .fm-dark-surface *
-  ) {
+  :is(.text-sky-300, .text-sky-200, .text-sky-400\/90, .text-sky-400\/80):not(
+    .fm-dark-surface
+  ):not(.fm-dark-surface *) {
   color: #0369a1;
 }
 html.light .text-sky-400:not(.fm-dark-surface):not(.fm-dark-surface *) {
@@ -167,6 +168,7 @@ html.light
     .text-rose-400,
     .text-rose-300,
     .text-rose-300\/90,
+    .text-rose-300\/85,
     .text-rose-200,
     .text-rose-200\/90,
     .text-rose-200\/80,

@@ -357,7 +357,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {stats.untranslated > 0 && (
               <button
+                type="button"
                 onClick={onOpenBatchTranslate}
+                title="Mở trang Dịch hàng loạt AI (Alt+2)"
                 className="flex w-full items-start gap-2 rounded-xl bg-violet-500/12 p-2.5 text-left transition hover:bg-violet-500/20"
               >
                 <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-violet-300" />
@@ -374,7 +376,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {stats.broken_tokens > 0 && (
               <button
+                type="button"
                 onClick={onOpenTokenRepair}
+                title="Mở trang Kiểm tra QA · AI tự vá thẻ biến (Alt+3)"
                 className="flex w-full items-start gap-2 rounded-xl bg-rose-500/12 p-2.5 text-left transition hover:bg-rose-500/20"
               >
                 <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
@@ -390,7 +394,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
 
             <button
+              type="button"
               onClick={onOpenConsistency}
+              title="Mở trang Kiểm tra QA · Quét bất nhất thuật ngữ (Alt+3)"
               className="flex w-full items-start gap-2 rounded-xl bg-cyan-500/10 p-2.5 text-left transition hover:bg-cyan-500/18"
             >
               <ScanSearch className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-400" />
@@ -405,7 +411,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
 
             <button
+              type="button"
               onClick={onOpenPatchUpdater}
+              title="Mở trang Cập nhật bản vá FM27 (Alt+4)"
               className="flex w-full items-start gap-2 rounded-xl bg-sky-500/10 p-2.5 text-left transition hover:bg-sky-500/18"
             >
               <GitMerge className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400" />
@@ -420,7 +428,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
 
             <button
+              type="button"
               onClick={onOpenBackups}
+              title="Mở trang Sao lưu & Khôi phục .bak (Alt+4)"
               className="flex w-full items-start gap-2 rounded-xl bg-emerald-500/10 p-2.5 text-left transition hover:bg-emerald-500/18"
             >
               <History className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />

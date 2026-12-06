@@ -17,7 +17,8 @@ import { TokenText } from "./TokenText";
 
 interface ConsistencyModalProps {
   open: boolean;
-  onClose: () => void;
+  asPage?: boolean;
+  onClose?: () => void;
   onApplied: (affected: number, stats: WorkspaceStats) => Promise<void>;
   onJumpToIndex: (index: number) => void;
   onNotify: (msg: string, tone?: "success" | "info" | "error") => void;
@@ -36,6 +37,7 @@ function normalizeVi(text: string): string {
 
 export const ConsistencyModal: React.FC<ConsistencyModalProps> = ({
   open,
+  asPage = false,
   onClose,
   onApplied,
   onJumpToIndex,
@@ -80,15 +82,15 @@ export const ConsistencyModal: React.FC<ConsistencyModalProps> = ({
   }, [open, runScan]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || asPage) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !applying) {
-        onClose();
+        onClose?.();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, applying, onClose]);
+  }, [open, asPage, applying, onClose]);
 
   const counts = useMemo(() => {
     let glossary = 0;
@@ -184,17 +186,8 @@ export const ConsistencyModal: React.FC<ConsistencyModalProps> = ({
     }
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
-      onClick={() => {
-        if (!applying) onClose();
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="animate-fade-slide flex h-[86vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
-      >
+  const content = (
+    <>
         {/* Header */}
         <div className="flex items-center justify-between bg-[var(--bg-card)]/65 px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -223,13 +216,15 @@ export const ConsistencyModal: React.FC<ConsistencyModalProps> = ({
               />
               <span>Quét lại</span>
             </button>
-            <button
-              onClick={onClose}
-              disabled={applying}
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            {!asPage && (
+              <button
+                onClick={onClose}
+                disabled={applying}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -311,7 +306,13 @@ export const ConsistencyModal: React.FC<ConsistencyModalProps> = ({
             </p>
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-4 md:grid-cols-[310px_1fr]">
+          <div
+            className={`grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-4 ${
+              asPage
+                ? "md:grid-cols-[340px_1fr] xl:grid-cols-[380px_1fr]"
+                : "md:grid-cols-[310px_1fr]"
+            }`}
+          >
             {/* Left List */}
             <div className="studio-scroll flex min-h-0 flex-col gap-1.5 overflow-y-auto rounded-2xl bg-[var(--bg-card)]/55 p-2">
               {filteredGroups.length === 0 ? (
@@ -497,7 +498,7 @@ export const ConsistencyModal: React.FC<ConsistencyModalProps> = ({
                                     e.stopPropagation();
                                     if (typeof sampleIndex === "number") {
                                       onJumpToIndex(sampleIndex);
-                                      onClose();
+                                      if (!asPage) onClose?.();
                                     }
                                   }}
                                   title="Nhấp để mở dòng này trong Workbench"
@@ -571,6 +572,29 @@ export const ConsistencyModal: React.FC<ConsistencyModalProps> = ({
             )}
           </div>
         )}
+    </>
+  );
+
+  if (asPage) {
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-canvas)]">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
+      onClick={() => {
+        if (!applying) onClose?.();
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="animate-fade-slide flex h-[86vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
+      >
+        {content}
       </div>
     </div>
   );

@@ -24,8 +24,9 @@ import { TokenText } from "./TokenText";
 
 interface TokenRepairModalProps {
   open: boolean;
+  asPage?: boolean;
   brokenCount: number;
-  onClose: () => void;
+  onClose?: () => void;
   onApplied: (affected: number, stats: WorkspaceStats) => Promise<void>;
   onJumpToIndex: (index: number) => void;
   onNotify: (msg: string, tone?: "success" | "info" | "error") => void;
@@ -36,11 +37,12 @@ type ReviewFilter = "all" | "passed" | "review";
 const LIMIT_OPTIONS = [
   { value: 10, label: "10 dòng" },
   { value: 25, label: "25 dòng" },
-  { value: 0, label: "Tất cả (0)" },
+  { value: 0, label: "Tất cả" },
 ];
 
 export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
   open,
+  asPage = false,
   brokenCount,
   onClose,
   onApplied,
@@ -94,15 +96,15 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || asPage) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !scanning && !applying) {
-        onClose();
+        onClose?.();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, scanning, applying, onClose]);
+  }, [open, asPage, scanning, applying, onClose]);
 
   const passedCount = useMemo(
     () => proposals.filter((p) => p.qa_passed && !p.error).length,
@@ -270,7 +272,28 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
         `Đã áp dụng ${res.affected.toLocaleString("vi-VN")} bản vá thẻ biến (hỗ trợ Ctrl+Z hoàn tác).`,
         "success"
       );
-      onClose();
+      if (asPage) {
+        const appliedIndices = new Set(updates.map(([idx]) => idx));
+        const remaining = proposals.filter((p) => !appliedIndices.has(p.index));
+        setProposals(remaining);
+        setSelectedSet((prev) => {
+          const next = new Set(prev);
+          for (const idx of appliedIndices) next.delete(idx);
+          return next;
+        });
+        setEditedMap((prev) => {
+          const next = { ...prev };
+          for (const idx of appliedIndices) delete next[idx];
+          return next;
+        });
+        if (remaining.length === 0) {
+          setHasScanned(false);
+          setProgress(null);
+          setScanStopped(false);
+        }
+      } else {
+        onClose?.();
+      }
     } catch (err) {
       onNotify(`Không thể áp dụng bản vá: ${String(err)}`, "error");
     } finally {
@@ -278,17 +301,8 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
     }
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
-      onClick={() => {
-        if (!scanning && !applying) onClose();
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="animate-fade-slide flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
-      >
+  const content = (
+    <>
         {/* Header */}
         <div className="flex items-center justify-between bg-[var(--bg-card)]/65 px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -305,13 +319,15 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
             </div>
           </div>
 
-          <button
-            onClick={onClose}
-            disabled={scanning || applying}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!asPage && (
+            <button
+              onClick={onClose}
+              disabled={scanning || applying}
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* Controls Bar */}
@@ -497,7 +513,7 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
         </div>
 
         {/* Review List Body */}
-        <div className="studio-scroll flex-1 overflow-y-auto p-5">
+        <div className="studio-scroll min-h-0 flex-1 overflow-y-auto p-5">
           {proposals.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2.5 py-14 text-center">
               {brokenCount === 0 ? (
@@ -582,7 +598,7 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
                           type="button"
                           onClick={() => {
                             onJumpToIndex(p.index);
-                            onClose();
+                            if (!asPage) onClose?.();
                           }}
                           disabled={applying}
                           title="Mở dòng này trong trình biên tập"
@@ -734,13 +750,15 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
               : "Tự động đánh dấu sẵn tất cả đề xuất vượt qua bộ kiểm tra QA thẻ biến"}
           </div>
           <div className="flex items-center gap-2">
-            <button
-              onClick={onClose}
-              disabled={scanning || applying}
-              className="rounded-xl bg-[var(--bg-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] disabled:opacity-40"
-            >
-              Đóng
-            </button>
+            {!asPage && (
+              <button
+                onClick={onClose}
+                disabled={scanning || applying}
+                className="rounded-xl bg-[var(--bg-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] disabled:opacity-40"
+              >
+                Đóng
+              </button>
+            )}
             <button
               onClick={handleApply}
               disabled={selectedCount === 0 || scanning || applying}
@@ -757,6 +775,29 @@ export const TokenRepairModal: React.FC<TokenRepairModalProps> = ({
             </button>
           </div>
         </div>
+    </>
+  );
+
+  if (asPage) {
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-canvas)]">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
+      onClick={() => {
+        if (!scanning && !applying) onClose?.();
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="animate-fade-slide flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
+      >
+        {content}
       </div>
     </div>
   );

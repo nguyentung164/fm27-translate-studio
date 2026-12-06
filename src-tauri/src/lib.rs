@@ -72,6 +72,23 @@ struct BatchActionResultDto {
 }
 
 #[derive(Clone, Serialize)]
+struct BatchDraftItemDto {
+    index: usize,
+    key_id: u32,
+    english: String,
+    before_vi: String,
+    after_vi: String,
+    comment: String,
+    qa_passed: bool,
+    missing_tokens: Vec<String>,
+    extra_tokens: Vec<String>,
+    syntax_errors: Vec<String>,
+    profile_name: String,
+    worker_id: usize,
+    error: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
 struct BatchProgressEvent {
     done: usize,
     total: usize,
@@ -87,6 +104,7 @@ struct BatchProgressEvent {
     worker_id: usize,
     worker_profile: String,
     worker_state: String, // "translating" | "rotated" | "done" | "error"
+    new_items: Vec<BatchDraftItemDto>,
 }
 
 #[derive(Clone, Serialize)]
@@ -488,6 +506,7 @@ fn cancel_batch_translate() {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn run_batch_translate(
     app: AppHandle,
     filter: String,
@@ -495,14 +514,29 @@ async fn run_batch_translate(
     chunk_size: usize,
     concurrency: Option<usize>,
     topic: Option<String>,
+    auto_apply: Option<bool>,
     state: State<'_, AppState>,
 ) -> Result<BatchActionResultDto, String> {
     batch_cancel_flag().store(false, Ordering::SeqCst);
 
-    let (targets, ai, glossary) = {
+    let (targets, meta_lookup, ai, glossary) = {
         let ws = read_ws(&state);
+        let targets =
+            ws.collect_batch_targets(&filter, topic.as_deref().unwrap_or("all"), limit);
+        let meta_lookup: HashMap<usize, (u32, String, String, String)> = targets
+            .iter()
+            .map(|(idx, kid, src, comment)| {
+                let (en, before_vi) = ws
+                    .entries
+                    .get(*idx)
+                    .map(|e| (e.english.clone(), e.vietnamese.clone()))
+                    .unwrap_or_else(|| (src.clone(), String::new()));
+                (*idx, (*kid, en, before_vi, comment.clone()))
+            })
+            .collect();
         (
-            ws.collect_batch_targets(&filter, topic.as_deref().unwrap_or("all"), limit),
+            targets,
+            meta_lookup,
             ws.config.ai.clone(),
             ws.config.glossary.clone(),
         )
@@ -520,12 +554,7 @@ async fn run_batch_translate(
     let eff_workers = concurrency.unwrap_or(1).clamp(1, 6).min(chunks.len().max(1));
     let worker_profile_ids = pick_worker_profile_ids(&ai, eff_workers);
 
-    let key_lookup: Arc<HashMap<usize, u32>> = Arc::new(
-        targets
-            .iter()
-            .map(|(idx, kid, _, _)| (*idx, *kid))
-            .collect(),
-    );
+    let meta_lookup = Arc::new(meta_lookup);
     let queue: Arc<Mutex<VecDeque<Vec<(usize, u32, String, String)>>>> =
         Arc::new(Mutex::new(chunks));
     let collected_updates: Arc<Mutex<Vec<(usize, String)>>> =
@@ -542,7 +571,7 @@ async fn run_batch_translate(
         let preferred_id = worker_profile_ids.get(w_idx).cloned();
         let queue_c = Arc::clone(&queue);
         let updates_c = Arc::clone(&collected_updates);
-        let key_lookup_c = Arc::clone(&key_lookup);
+        let meta_lookup_c = Arc::clone(&meta_lookup);
         let done_c = Arc::clone(&done_counter);
         let succ_c = Arc::clone(&succeeded_counter);
         let fail_c = Arc::clone(&failed_counter);
@@ -587,6 +616,7 @@ async fn run_batch_translate(
                         worker_id,
                         worker_profile: initial_profile_name.clone(),
                         worker_state: "translating".to_string(),
+                        new_items: Vec::new(),
                     },
                 );
 
@@ -607,13 +637,36 @@ async fn run_batch_translate(
                         let mut last_kid = None;
                         let mut last_vi = None;
                         let pair_count = translated_pairs.len();
+                        let mut chunk_draft_items = Vec::with_capacity(pair_count);
+                        for (idx, vi) in &translated_pairs {
+                            if let Some((kid, en, before_vi, comment)) = meta_lookup_c.get(idx) {
+                                last_kid = Some(*kid);
+                                let qa = crate::qa::analyze_entry(en, vi);
+                                chunk_draft_items.push(BatchDraftItemDto {
+                                    index: *idx,
+                                    key_id: *kid,
+                                    english: en.clone(),
+                                    before_vi: before_vi.clone(),
+                                    after_vi: vi.clone(),
+                                    comment: comment.clone(),
+                                    qa_passed: !qa.broken_token,
+                                    missing_tokens: qa.missing_tokens,
+                                    extra_tokens: qa.extra_tokens,
+                                    syntax_errors: qa.syntax_errors,
+                                    profile_name: pname.clone(),
+                                    worker_id,
+                                    error: None,
+                                });
+                            }
+                            last_vi = Some(vi.clone());
+                        }
                         {
                             let mut out = updates_c.lock().unwrap();
-                            for (idx, vi) in translated_pairs {
-                                last_kid = key_lookup_c.get(&idx).copied();
-                                last_vi = Some(vi.clone());
-                                out.push((idx, vi));
-                            }
+                            out.extend(translated_pairs);
+                        }
+                        let missing_in_chunk = chunk.len().saturating_sub(pair_count);
+                        if missing_in_chunk > 0 {
+                            fail_c.fetch_add(missing_in_chunk, Ordering::SeqCst);
                         }
                         let cur_succ = succ_c.fetch_add(pair_count, Ordering::SeqCst) + pair_count;
                         let cur_done =
@@ -642,10 +695,33 @@ async fn run_batch_translate(
                                 worker_id,
                                 worker_profile: pname,
                                 worker_state: worker_state.to_string(),
+                                new_items: chunk_draft_items,
                             },
                         );
                     }
                     Err(err) => {
+                        let mut chunk_draft_items = Vec::with_capacity(chunk.len());
+                        for (idx, kid, src, comment) in &chunk {
+                            let (en, before_vi, cmt) = meta_lookup_c
+                                .get(idx)
+                                .map(|(_, en, bvi, c)| (en.clone(), bvi.clone(), c.clone()))
+                                .unwrap_or_else(|| (src.clone(), String::new(), comment.clone()));
+                            chunk_draft_items.push(BatchDraftItemDto {
+                                index: *idx,
+                                key_id: *kid,
+                                english: en,
+                                before_vi: before_vi.clone(),
+                                after_vi: before_vi,
+                                comment: cmt,
+                                qa_passed: false,
+                                missing_tokens: Vec::new(),
+                                extra_tokens: Vec::new(),
+                                syntax_errors: Vec::new(),
+                                profile_name: initial_profile_name.clone(),
+                                worker_id,
+                                error: Some(err.clone()),
+                            });
+                        }
                         let cur_fail =
                             fail_c.fetch_add(chunk.len(), Ordering::SeqCst) + chunk.len();
                         let cur_done =
@@ -668,6 +744,7 @@ async fn run_batch_translate(
                                 worker_id,
                                 worker_profile: initial_profile_name.clone(),
                                 worker_state: "error".to_string(),
+                                new_items: chunk_draft_items,
                             },
                         );
                     }
@@ -685,17 +762,19 @@ async fn run_batch_translate(
     let done = done_counter.load(Ordering::SeqCst);
     let succeeded = succeeded_counter.load(Ordering::SeqCst);
     let failed = failed_counter.load(Ordering::SeqCst);
-    let mut final_updates = std::mem::take(&mut *collected_updates.lock().unwrap());
-    final_updates.sort_by_key(|(idx, _)| *idx);
 
-    let (affected, stats) = {
+    let (affected, stats) = if auto_apply.unwrap_or(false) {
+        let mut final_updates = std::mem::take(&mut *collected_updates.lock().unwrap());
+        final_updates.sort_by_key(|(idx, _)| *idx);
         let mut ws = write_ws(&state);
         let aff = ws.apply_batch_translations(
             final_updates,
-            format!("Dịch hàng loạt AI ({succeeded} dòng)"),
+            "Dịch hàng loạt AI ({count} dòng)".to_string(),
         );
         let st = ws.stats();
         (aff, st)
+    } else {
+        (0, read_ws(&state).stats())
     };
 
     let _ = app.emit(
@@ -715,10 +794,30 @@ async fn run_batch_translate(
             worker_id: 0,
             worker_profile: String::new(),
             worker_state: "done".to_string(),
+            new_items: Vec::new(),
         },
     );
 
     Ok(BatchActionResultDto { affected, stats })
+}
+
+#[tauri::command]
+fn apply_batch_drafts(
+    updates: Vec<(usize, String)>,
+    state: State<'_, AppState>,
+) -> BatchActionResultDto {
+    let mut ws = write_ws(&state);
+    let affected = ws.apply_batch_translations(
+        updates,
+        "Dịch hàng loạt AI ({count} dòng)".to_string(),
+    );
+    let stats = ws.stats();
+    BatchActionResultDto { affected, stats }
+}
+
+#[tauri::command]
+fn check_qa_text(english: String, vietnamese: String) -> crate::qa::QaReport {
+    crate::qa::analyze_entry(&english, &vietnamese)
 }
 
 #[tauri::command]
@@ -890,10 +989,9 @@ fn apply_token_repairs(
     state: State<'_, AppState>,
 ) -> BatchActionResultDto {
     let mut ws = write_ws(&state);
-    let count_hint = updates.len();
     let affected = ws.apply_batch_translations(
         updates,
-        format!("AI vá lỗi thẻ biến ({count_hint} dòng)"),
+        "AI vá lỗi thẻ biến ({count} dòng)".to_string(),
     );
     let stats = ws.stats();
     BatchActionResultDto { affected, stats }
@@ -1058,6 +1156,8 @@ pub fn run() {
             ai_translate_entry,
             cancel_batch_translate,
             run_batch_translate,
+            apply_batch_drafts,
+            check_qa_text,
             ai_polish_entry,
             cancel_token_repair,
             ai_repair_broken_tokens,

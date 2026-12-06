@@ -1,7 +1,6 @@
 import React from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  BookOpen,
   Command,
   FolderOpen,
   Maximize2,
@@ -11,8 +10,6 @@ import {
   Redo2,
   Replace,
   Save,
-  Settings,
-  Sparkles,
   Square,
   Sun,
   Undo2,
@@ -21,12 +18,14 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import type { WorkspaceStats } from "../lib/types";
+import type { StudioPageId } from "./ActivityRail";
 
 interface TitleBarProps {
   stats: WorkspaceStats | null;
   saving: boolean;
   dark: boolean;
   zenMode: boolean;
+  activePage: StudioPageId;
   onToggleTheme: () => void;
   onToggleZenMode: () => void;
   onOpenPalette: () => void;
@@ -34,12 +33,35 @@ interface TitleBarProps {
   onSave: () => void;
   onUndo: () => void;
   onRedo: () => void;
-  onOpenBatchTranslate: () => void;
   onOpenReplace: () => void;
-  onOpenGlossary: () => void;
-  onOpenSettings: () => void;
   onRequestClose: () => void;
 }
+
+const PAGE_BADGE_META: Record<
+  Exclude<StudioPageId, "editor">,
+  { label: string; cls: string }
+> = {
+  batch: {
+    label: "Dịch hàng loạt",
+    cls: "bg-violet-500/16 text-violet-300",
+  },
+  qa: {
+    label: "Kiểm tra QA",
+    cls: "bg-rose-500/16 text-rose-300",
+  },
+  maintenance: {
+    label: "Bản vá & Sao lưu",
+    cls: "bg-sky-500/16 text-sky-300",
+  },
+  glossary: {
+    label: "Từ điển FM",
+    cls: "bg-amber-500/16 text-amber-300",
+  },
+  settings: {
+    label: "Cài đặt",
+    cls: "bg-emerald-500/16 text-emerald-300",
+  },
+};
 
 function basename(path: string): string {
   if (!path) return "";
@@ -52,6 +74,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   saving,
   dark,
   zenMode,
+  activePage,
   onToggleTheme,
   onToggleZenMode,
   onOpenPalette,
@@ -59,10 +82,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onSave,
   onUndo,
   onRedo,
-  onOpenBatchTranslate,
   onOpenReplace,
-  onOpenGlossary,
-  onOpenSettings,
   onRequestClose,
 }) => {
   const handleMinimize = () => {
@@ -81,14 +101,16 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   };
 
   const modified = stats?.modified ?? 0;
+  const pageBadge = activePage !== "editor" ? PAGE_BADGE_META[activePage] : null;
+  const isZenActive = zenMode && activePage === "editor";
 
   return (
     <header
       data-tauri-drag-region
       className="relative z-30 flex h-12 shrink-0 select-none items-center justify-between bg-[var(--bg-surface)] px-3.5"
     >
-      {/* Left: Brand & Active File Pill */}
-      <div className="flex min-w-0 items-center gap-3" data-tauri-drag-region>
+      {/* Left: Brand, Active File Pill, Active Page Badge & Undo/Redo */}
+      <div className="flex min-w-0 items-center gap-2.5" data-tauri-drag-region>
         <div className="flex min-w-0 items-center gap-2.5" data-tauri-drag-region>
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-400 to-emerald-600 text-[11px] font-black tracking-tight text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.32)]">
             FM
@@ -117,11 +139,19 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             {stats?.loaded ? basename(stats.ltc_path) : "Mở file .ltc..."}
           </span>
           {stats?.en_path && (
-            <span className="hidden rounded-md bg-sky-500/18 px-1.5 py-0.5 text-[10px] font-semibold text-sky-400 xl:inline-flex">
+            <span className="hidden rounded-md bg-sky-500/18 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300 xl:inline-flex">
               + EN Ref
             </span>
           )}
         </button>
+
+        {pageBadge && (
+          <span
+            className={`hidden shrink-0 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold sm:inline-flex ${pageBadge.cls}`}
+          >
+            {pageBadge.label}
+          </span>
+        )}
 
         {/* Undo / Redo */}
         <div className="flex shrink-0 items-center rounded-lg bg-[var(--bg-elevated)] p-0.5">
@@ -152,7 +182,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         </div>
       </div>
 
-      {/* Right: Studio Tools, Save CTA, Window Controls */}
+      {/* Right: Streamlined Studio Actions, Save CTA, Window Controls */}
       <div className="flex shrink-0 items-center gap-1">
         <button
           onClick={onOpenPalette}
@@ -160,40 +190,31 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
         >
           <Command className="h-3.5 w-3.5 text-emerald-400" />
-          <span className="hidden xl:inline">Lệnh nhanh</span>
+          <span className="hidden lg:inline">Lệnh nhanh</span>
         </button>
 
-        <button
-          onClick={onToggleZenMode}
-          disabled={!stats?.loaded}
-          title={
-            zenMode
-              ? "Thoát chế độ Tập trung (Ctrl+\\)"
-              : "Chế độ Tập trung (Ctrl+\\)"
-          }
-          className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-35 ${
-            zenMode
-              ? "bg-emerald-500/20 text-emerald-300 shadow-[0_0_0_2px_rgba(16,185,129,0.28)]"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          {zenMode ? (
-            <Minimize2 className="h-3.5 w-3.5" />
-          ) : (
-            <Maximize2 className="h-3.5 w-3.5" />
-          )}
-          <span className="hidden xl:inline">Tập trung</span>
-        </button>
-
-        <button
-          onClick={onOpenBatchTranslate}
-          disabled={!stats?.loaded}
-          title="Dịch hàng loạt bằng AI đa tài khoản (Ctrl+Shift+D)"
-          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-violet-500/14 px-2.5 py-1.5 text-xs font-medium text-violet-200 transition hover:bg-violet-500/24 disabled:opacity-35"
-        >
-          <Sparkles className="h-3.5 w-3.5 text-violet-300" />
-          <span className="hidden lg:inline">Dịch hàng loạt</span>
-        </button>
+        {stats?.loaded && (
+          <button
+            onClick={onToggleZenMode}
+            title={
+              isZenActive
+                ? "Thoát chế độ Tập trung (Ctrl+\\)"
+                : "Chế độ Tập trung (Ctrl+\\)"
+            }
+            className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+              isZenActive
+                ? "bg-emerald-500/20 text-emerald-300 shadow-[0_0_0_2px_rgba(16,185,129,0.28)]"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            {isZenActive ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
+            <span className="hidden lg:inline">Tập trung</span>
+          </button>
+        )}
 
         <button
           onClick={onOpenReplace}
@@ -203,24 +224,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         >
           <Replace className="h-3.5 w-3.5 text-sky-400" />
           <span className="hidden lg:inline">Thay hàng loạt</span>
-        </button>
-
-        <button
-          onClick={onOpenGlossary}
-          title="Từ điển thuật ngữ bóng đá FM27"
-          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-        >
-          <BookOpen className="h-3.5 w-3.5 text-amber-400" />
-          <span className="hidden lg:inline">Từ điển FM</span>
-        </button>
-
-        <button
-          onClick={onOpenSettings}
-          title="Cài đặt AI (Tài khoản Sub / API), Sao lưu & Xuất/Nhập"
-          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-        >
-          <Settings className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Cài đặt</span>
         </button>
 
         <button

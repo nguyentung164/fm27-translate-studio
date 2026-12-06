@@ -20,7 +20,8 @@ import { TokenText } from "./TokenText";
 
 interface PatchUpdaterModalProps {
   open: boolean;
-  onClose: () => void;
+  asPage?: boolean;
+  onClose?: () => void;
   onApplied: (affected: number, stats: WorkspaceStats) => Promise<void>;
   onNotify: (msg: string, tone?: "success" | "info" | "error") => void;
 }
@@ -91,6 +92,7 @@ const TonalSwitch: React.FC<TonalSwitchProps> = ({
 
 export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
   open,
+  asPage = false,
   onClose,
   onApplied,
   onNotify,
@@ -128,15 +130,15 @@ export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || asPage) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !analyzing && !applying) {
-        onClose();
+        onClose?.();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, analyzing, applying, onClose]);
+  }, [open, asPage, analyzing, applying, onClose]);
 
   const conflictSummary = useMemo(() => {
     if (!analysis) return { local: 0, community: 0 };
@@ -242,7 +244,10 @@ export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
         "success"
       );
       setAnalysis(null);
-      onClose();
+      setConflictDecisions({});
+      if (!asPage) {
+        onClose?.();
+      }
     } catch (err) {
       setError(String(err));
       onNotify(`Không thể áp dụng bản vá: ${String(err)}`, "error");
@@ -261,17 +266,8 @@ export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
       conflictSummary.community > 0 ||
       analysis.changed_en_count > 0);
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
-      onClick={() => {
-        if (!analyzing && !applying) onClose();
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="animate-fade-slide flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
-      >
+  const content = (
+    <>
         {/* Header */}
         <div className="flex items-center justify-between bg-[var(--bg-card)]/65 px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -288,19 +284,21 @@ export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
             </div>
           </div>
 
-          <button
-            onClick={onClose}
-            disabled={analyzing || applying}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!asPage && (
+            <button
+              onClick={onClose}
+              disabled={analyzing || applying}
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* Body */}
         {!analysis ? (
           /* STEP 1: Pick Files */
-          <div className="studio-scroll flex-1 space-y-4 overflow-y-auto p-5">
+          <div className="studio-scroll min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
             <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
               {/* Required New EN File */}
               <div className="flex flex-col justify-between gap-3 rounded-2xl bg-[var(--bg-card)] p-4">
@@ -642,7 +640,7 @@ export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
             </div>
 
             {/* Tab Content */}
-            <div className="studio-scroll flex-1 overflow-y-auto p-5">
+            <div className="studio-scroll min-h-0 flex-1 overflow-y-auto p-5">
               {error && (
                 <div className="mb-3 rounded-xl bg-rose-500/14 px-3.5 py-2 text-xs text-rose-300">
                   {error}
@@ -923,13 +921,15 @@ export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={onClose}
-              disabled={analyzing || applying}
-              className="rounded-xl bg-[var(--bg-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] disabled:opacity-40"
-            >
-              Đóng
-            </button>
+            {!asPage && (
+              <button
+                onClick={onClose}
+                disabled={analyzing || applying}
+                className="rounded-xl bg-[var(--bg-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] disabled:opacity-40"
+              >
+                Đóng
+              </button>
+            )}
 
             {!analysis ? (
               <button
@@ -962,6 +962,29 @@ export const PatchUpdaterModal: React.FC<PatchUpdaterModalProps> = ({
             )}
           </div>
         </div>
+    </>
+  );
+
+  if (asPage) {
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-canvas)]">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
+      onClick={() => {
+        if (!analyzing && !applying) onClose?.();
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="animate-fade-slide flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xl"
+      >
+        {content}
       </div>
     </div>
   );

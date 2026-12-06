@@ -1,0 +1,187 @@
+import React from "react";
+import {
+  GitMerge,
+  History,
+  Layers,
+  ShieldCheck,
+  Wrench,
+} from "lucide-react";
+import type { WorkspaceStats } from "../lib/types";
+import { BackupTimeMachineModal } from "./BackupTimeMachineModal";
+import { ConsistencyModal } from "./ConsistencyModal";
+import { PatchUpdaterModal } from "./PatchUpdaterModal";
+import { TokenRepairModal } from "./TokenRepairModal";
+
+export type QaSubTab = "token_repair" | "consistency";
+
+interface QaStudioPageProps {
+  activeTab: QaSubTab;
+  onSelectTab: (tab: QaSubTab) => void;
+  brokenCount: number;
+  onApplied: (affected: number, stats: WorkspaceStats) => Promise<void>;
+  onJumpToIndex: (index: number) => void;
+  onNotify: (msg: string, tone?: "success" | "info" | "error") => void;
+}
+
+export const QaStudioPage: React.FC<QaStudioPageProps> = ({
+  activeTab,
+  onSelectTab,
+  brokenCount,
+  onApplied,
+  onJumpToIndex,
+  onNotify,
+}) => {
+  return (
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-canvas)]">
+      {/* Tonal Top Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-surface)] px-5 py-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-500/14 text-rose-300">
+            <ShieldCheck className="h-4 w-4" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Kiểm tra QA &amp; Sửa lỗi tự động
+            </h2>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Rà soát lỗi thẻ biến động FM27 và đồng bộ thuật ngữ dịch nhất quán toàn dự án
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-[var(--bg-canvas)] p-1">
+          <button
+            type="button"
+            onClick={() => onSelectTab("token_repair")}
+            className={`flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+              activeTab === "token_repair"
+                ? "bg-rose-500/16 text-rose-300 shadow-[0_0_0_2px_rgba(244,63,94,0.26)]"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <Wrench className="h-3.5 w-3.5" />
+            <span>AI Tự Vá Lỗi Thẻ Biến [%...]</span>
+            {brokenCount > 0 && (
+              <span className="tabular-nums rounded-lg bg-rose-500/20 px-1.5 py-0.5 text-[10.5px] font-bold text-rose-300">
+                {brokenCount.toLocaleString("vi-VN")}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectTab("consistency")}
+            className={`flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+              activeTab === "consistency"
+                ? "bg-amber-500/16 text-amber-300 shadow-[0_0_0_2px_rgba(245,158,11,0.26)]"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span>Quét Bất Nhất Thuật Ngữ</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Active Full-Screen Tool Body */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <TokenRepairModal
+          open={activeTab === "token_repair"}
+          asPage
+          brokenCount={brokenCount}
+          onApplied={onApplied}
+          onJumpToIndex={onJumpToIndex}
+          onNotify={onNotify}
+        />
+        <ConsistencyModal
+          open={activeTab === "consistency"}
+          asPage
+          onApplied={onApplied}
+          onJumpToIndex={onJumpToIndex}
+          onNotify={onNotify}
+        />
+      </div>
+    </div>
+  );
+};
+
+export type MaintenanceSubTab = "patch" | "backups";
+
+interface MaintenanceStudioPageProps {
+  activeTab: MaintenanceSubTab;
+  onSelectTab: (tab: MaintenanceSubTab) => void;
+  onApplied: (affected: number, stats: WorkspaceStats) => Promise<void>;
+  onNotify: (msg: string, tone?: "success" | "info" | "error") => void;
+}
+
+export const MaintenanceStudioPage: React.FC<MaintenanceStudioPageProps> = ({
+  activeTab,
+  onSelectTab,
+  onApplied,
+  onNotify,
+}) => {
+  return (
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-canvas)]">
+      {/* Tonal Top Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-surface)] px-5 py-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500/14 text-sky-300">
+            <GitMerge className="h-4 w-4" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Cập nhật bản vá FM27 &amp; Sao lưu
+            </h2>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Hợp nhất 3 chiều khi game cập nhật bản vá mới và quản lý các điểm khôi phục tự động (.bak)
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-[var(--bg-canvas)] p-1">
+          <button
+            type="button"
+            onClick={() => onSelectTab("patch")}
+            className={`flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+              activeTab === "patch"
+                ? "bg-sky-500/16 text-sky-300 shadow-[0_0_0_2px_rgba(14,165,233,0.28)]"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <GitMerge className="h-3.5 w-3.5" />
+            <span>Cập nhật bản vá FM27 (3-Way Merge)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectTab("backups")}
+            className={`flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+              activeTab === "backups"
+                ? "bg-emerald-500/16 text-emerald-300 shadow-[0_0_0_2px_rgba(16,185,129,0.28)]"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+            <span>Cỗ máy thời gian sao lưu (.bak)</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Active Full-Screen Tool Body */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <PatchUpdaterModal
+          open={activeTab === "patch"}
+          asPage
+          onApplied={onApplied}
+          onNotify={onNotify}
+        />
+        <BackupTimeMachineModal
+          open={activeTab === "backups"}
+          asPage
+          onRestored={onApplied}
+          onNotify={onNotify}
+        />
+      </div>
+    </div>
+  );
+};
