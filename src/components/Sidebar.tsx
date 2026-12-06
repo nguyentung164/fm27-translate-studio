@@ -1,24 +1,43 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeftRight,
+  ChevronDown,
+  ChevronRight,
   Code2,
+  Compass,
   Edit3,
   FilePlus2,
+  GitMerge,
   Globe2,
+  History,
   Languages,
   Layers,
+  Mic,
+  Monitor,
+  ScanSearch,
+  Shield,
+  ShieldAlert,
   Sparkles,
   Star,
+  Trophy,
+  Users,
   Wrench,
 } from "lucide-react";
-import type { FilterKind, WorkspaceStats } from "../lib/types";
+import type { FilterKind, TopicKind, WorkspaceStats } from "../lib/types";
 
 interface SidebarProps {
   width: number;
   stats: WorkspaceStats | null;
   activeFilter: FilterKind;
+  activeTopic: TopicKind;
   onSelectFilter: (f: FilterKind) => void;
+  onSelectTopic: (t: TopicKind) => void;
   onOpenBatchTranslate: () => void;
+  onOpenTokenRepair: () => void;
+  onOpenConsistency: () => void;
+  onOpenPatchUpdater: () => void;
+  onOpenBackups: () => void;
   onFixAllLegacy: () => void;
   onAddMissingKeys: () => void;
 }
@@ -27,11 +46,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
   width,
   stats,
   activeFilter,
+  activeTopic,
   onSelectFilter,
+  onSelectTopic,
   onOpenBatchTranslate,
+  onOpenTokenRepair,
+  onOpenConsistency,
+  onOpenPatchUpdater,
+  onOpenBackups,
   onFixAllLegacy,
   onAddMissingKeys,
 }) => {
+  const [topicsOpen, setTopicsOpen] = useState(true);
   const total = stats?.total ?? 0;
   const translated = stats?.translated ?? 0;
   const pct = total > 0 ? (translated / total) * 100 : 0;
@@ -103,6 +129,56 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: "Đã đánh dấu",
       count: stats?.bookmarked ?? 0,
       icon: <Star className="h-4 w-4 text-yellow-400" />,
+    },
+  ];
+
+  const topicItems: {
+    id: TopicKind;
+    label: string;
+    count: number;
+    icon: React.ReactNode;
+  }[] = [
+    {
+      id: "all",
+      label: "Tất cả chủ đề",
+      count: total,
+      icon: <Compass className="h-3.5 w-3.5 text-[var(--text-muted)]" />,
+    },
+    {
+      id: "transfer",
+      label: "Chuyển nhượng & HĐ",
+      count: stats?.topic_counts?.transfer ?? 0,
+      icon: <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-400" />,
+    },
+    {
+      id: "media",
+      label: "Họp báo & Truyền thông",
+      count: stats?.topic_counts?.media ?? 0,
+      icon: <Mic className="h-3.5 w-3.5 text-sky-400" />,
+    },
+    {
+      id: "match",
+      label: "Trận đấu & Chiến thuật",
+      count: stats?.topic_counts?.match ?? 0,
+      icon: <Trophy className="h-3.5 w-3.5 text-amber-400" />,
+    },
+    {
+      id: "squad",
+      label: "Cầu thủ & Đào tạo trẻ",
+      count: stats?.topic_counts?.squad ?? 0,
+      icon: <Users className="h-3.5 w-3.5 text-violet-400" />,
+    },
+    {
+      id: "ui",
+      label: "Giao diện & Menu",
+      count: stats?.topic_counts?.ui ?? 0,
+      icon: <Monitor className="h-3.5 w-3.5 text-cyan-400" />,
+    },
+    {
+      id: "club",
+      label: "CLB & Giải đấu",
+      count: stats?.topic_counts?.club ?? 0,
+      icon: <Shield className="h-3.5 w-3.5 text-orange-400" />,
     },
   ];
 
@@ -209,70 +285,185 @@ export const Sidebar: React.FC<SidebarProps> = ({
           })}
         </nav>
 
-        {/* Smart Maintenance Actions */}
-        {stats?.loaded &&
-          ((stats.untranslated ?? 0) > 0 ||
-            (stats.missing_from_ltc ?? 0) > 0 ||
-            (stats.legacy_male_tags ?? 0) > 0) && (
-            <div className="mt-4 space-y-2">
-              <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Công cụ tối ưu nhanh
-              </div>
-
-              {stats.untranslated > 0 && (
-                <button
-                  onClick={onOpenBatchTranslate}
-                  className="flex w-full items-start gap-2 rounded-xl bg-violet-500/12 p-2.5 text-left transition hover:bg-violet-500/20"
-                >
-                  <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-violet-300" />
-                  <div className="min-w-0">
-                    <div className="text-[11.5px] font-semibold text-violet-200">
-                      Dịch hàng loạt {stats.untranslated.toLocaleString("vi-VN")} dòng
-                    </div>
-                    <div className="mt-0.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
-                      Tự xoay acc AI khi chạm quota 429
-                    </div>
-                  </div>
-                </button>
+        {/* Collapsible Game Topics Section */}
+        <div className="mt-4">
+          <button
+            onClick={() => setTopicsOpen((v) => !v)}
+            className="mb-1.5 flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]"
+          >
+            <span className="flex items-center gap-1.5">
+              {topicsOpen ? (
+                <ChevronDown className="h-3 w-3" />
+              ) : (
+                <ChevronRight className="h-3 w-3" />
               )}
+              <span>Chủ đề Game</span>
+            </span>
+            {activeTopic !== "all" && (
+              <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+            )}
+          </button>
 
-              {stats.missing_from_ltc > 0 && (
-                <button
-                  onClick={onAddMissingKeys}
-                  className="flex w-full items-start gap-2 rounded-xl bg-sky-500/10 p-2.5 text-left transition hover:bg-sky-500/18"
-                >
-                  <FilePlus2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400" />
-                  <div className="min-w-0">
-                    <div className="text-[11.5px] font-semibold text-sky-300">
-                      Bổ sung {stats.missing_from_ltc} dòng mới từ EN
-                    </div>
-                    <div className="mt-0.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
-                      Có trong example.zip nhưng chưa có trong .ltc
-                    </div>
-                  </div>
-                </button>
-              )}
-
-              {stats.legacy_male_tags > 0 && (
-                <button
-                  onClick={onFixAllLegacy}
-                  className="flex w-full items-start gap-2 rounded-xl bg-orange-500/10 p-2.5 text-left transition hover:bg-orange-500/18"
-                >
-                  <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400" />
-                  <div className="min-w-0">
-                    <div className="text-[11.5px] font-semibold text-orange-300">
-                      Chuẩn hóa biến cũ FM24
-                    </div>
-                    <div className="mt-0.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
-                      Đổi {stats.legacy_male_tags.toLocaleString("vi-VN")} dòng{" "}
-                      <code className="font-mono text-[10px]">[%male#]</code> →{" "}
-                      <code className="font-mono text-[10px]">[%person#]</code>
-                    </div>
-                  </div>
-                </button>
-              )}
-            </div>
+          {topicsOpen && (
+            <nav className="animate-fade-slide space-y-0.5">
+              {topicItems.map((item) => {
+                const active = activeTopic === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => onSelectTopic(item.id)}
+                    className={`group relative flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-all ${
+                      active
+                        ? "bg-sky-500/14 font-semibold text-[var(--text-primary)]"
+                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {active && (
+                      <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-sky-400" />
+                    )}
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 opacity-90">{item.icon}</span>
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    <span
+                      className={`tabular-nums ml-2 shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
+                        active
+                          ? "bg-sky-500/20 text-sky-300"
+                          : "bg-slate-500/10 text-[var(--text-muted)]"
+                      }`}
+                    >
+                      {item.count.toLocaleString("vi-VN")}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
           )}
+        </div>
+
+        {/* Smart Maintenance Actions */}
+        {stats?.loaded && (
+          <div className="mt-4 space-y-2">
+            <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Công cụ tối ưu nhanh
+            </div>
+
+            {stats.untranslated > 0 && (
+              <button
+                onClick={onOpenBatchTranslate}
+                className="flex w-full items-start gap-2 rounded-xl bg-violet-500/12 p-2.5 text-left transition hover:bg-violet-500/20"
+              >
+                <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-violet-300" />
+                <div className="min-w-0">
+                  <div className="text-[11.5px] font-semibold text-violet-200">
+                    Dịch hàng loạt {stats.untranslated.toLocaleString("vi-VN")} dòng
+                  </div>
+                  <div className="mt-0.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
+                    Đa luồng song song · Tự xoay acc khi 429
+                  </div>
+                </div>
+              </button>
+            )}
+
+            {stats.broken_tokens > 0 && (
+              <button
+                onClick={onOpenTokenRepair}
+                className="flex w-full items-start gap-2 rounded-xl bg-rose-500/12 p-2.5 text-left transition hover:bg-rose-500/20"
+              >
+                <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                <div className="min-w-0">
+                  <div className="text-[11.5px] font-semibold text-rose-300">
+                    AI tự vá {stats.broken_tokens.toLocaleString("vi-VN")} lỗi thẻ biến
+                  </div>
+                  <div className="mt-0.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
+                    Khôi phục chuẩn xác toàn bộ biến <code className="font-mono text-[10px]">[%...]</code>
+                  </div>
+                </div>
+              </button>
+            )}
+
+            <button
+              onClick={onOpenConsistency}
+              className="flex w-full items-start gap-2 rounded-xl bg-cyan-500/10 p-2.5 text-left transition hover:bg-cyan-500/18"
+            >
+              <ScanSearch className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-400" />
+              <div className="min-w-0">
+                <div className="text-[11.5px] font-semibold text-cyan-300">
+                  Quét bất nhất thuật ngữ
+                </div>
+                <div className="mt-0.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
+                  Thống nhất cách dịch trùng lặp toàn file
+                </div>
+              </div>
+            </button>
+
+            <button
+              onClick={onOpenPatchUpdater}
+              className="flex w-full items-start gap-2 rounded-xl bg-sky-500/10 p-2.5 text-left transition hover:bg-sky-500/18"
+            >
+              <GitMerge className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400" />
+              <div className="min-w-0">
+                <div className="text-[11.5px] font-semibold text-sky-300">
+                  Cập nhật bản vá FM27
+                </div>
+                <div className="mt-0.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
+                  Trộn 3 chiều bản EN mới &amp; bản cộng đồng
+                </div>
+              </div>
+            </button>
+
+            <button
+              onClick={onOpenBackups}
+              className="flex w-full items-start gap-2 rounded-xl bg-emerald-500/10 p-2.5 text-left transition hover:bg-emerald-500/18"
+            >
+              <History className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <div className="min-w-0">
+                <div className="text-[11.5px] font-semibold text-emerald-300">
+                  Lịch sử sao lưu (.bak)
+                </div>
+                <div className="mt-0.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
+                  So sánh diff &amp; khôi phục mốc thời gian
+                </div>
+              </div>
+            </button>
+
+            {stats.missing_from_ltc > 0 && (
+              <button
+                onClick={onAddMissingKeys}
+                className="flex w-full items-start gap-2 rounded-xl bg-sky-500/10 p-2.5 text-left transition hover:bg-sky-500/18"
+              >
+                <FilePlus2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400" />
+                <div className="min-w-0">
+                  <div className="text-[11.5px] font-semibold text-sky-300">
+                    Bổ sung {stats.missing_from_ltc} dòng mới từ EN
+                  </div>
+                  <div className="mt-0.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
+                    Có trong example.zip nhưng chưa có trong .ltc
+                  </div>
+                </div>
+              </button>
+            )}
+
+            {stats.legacy_male_tags > 0 && (
+              <button
+                onClick={onFixAllLegacy}
+                className="flex w-full items-start gap-2 rounded-xl bg-orange-500/10 p-2.5 text-left transition hover:bg-orange-500/18"
+              >
+                <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400" />
+                <div className="min-w-0">
+                  <div className="text-[11.5px] font-semibold text-orange-300">
+                    Chuẩn hóa biến cũ FM24
+                  </div>
+                  <div className="mt-0.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
+                    Đổi {stats.legacy_male_tags.toLocaleString("vi-VN")} dòng{" "}
+                    <code className="font-mono text-[10px]">[%male#]</code> →{" "}
+                    <code className="font-mono text-[10px]">[%person#]</code>
+                  </div>
+                </div>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Compact Hotkey Cheat Strip */}

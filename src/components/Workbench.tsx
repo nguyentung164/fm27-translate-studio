@@ -12,19 +12,30 @@ import {
   History,
   Info,
   Loader2,
+  Mail,
+  Minimize2,
+  Newspaper,
   RotateCcw,
   Sparkles,
   Star,
   Wand2,
+  X,
 } from "lucide-react";
 import { api } from "../lib/api";
-import type { EntryDetailDto, GlossaryTerm, TmMatchDto } from "../lib/types";
+import type {
+  EntryDetailDto,
+  GlossaryTerm,
+  PolishResultDto,
+  TmMatchDto,
+} from "../lib/types";
 import { TokenText } from "./TokenText";
 
 interface WorkbenchProps {
   detail: EntryDetailDto | null;
   glossary: GlossaryTerm[];
   aiProviderLabel: string;
+  zenMode: boolean;
+  onToggleZenMode: () => void;
   onCommit: (index: number, newVi: string) => Promise<void>;
   onRevert: (index: number) => Promise<void>;
   onToggleBookmark: (index: number) => Promise<void>;
@@ -35,11 +46,45 @@ interface WorkbenchProps {
 }
 
 const TOKEN_EXTRACT_RE = /\[%[^\]]+\]|\{[a-zA-Z0-9_#-]+\}/g;
+const STRIP_TAGS_RE = /\[%[^\]]*\]|\{[^}]*\}/g;
+
+function readableCharLen(text: string): number {
+  const cleaned = text.replace(STRIP_TAGS_RE, "").replace(/\s+/g, " ").trim();
+  return Array.from(cleaned).length;
+}
+
+function getStyleCardTheme(style: string): {
+  fallbackLabel: string;
+  cardCls: string;
+  badgeCls: string;
+} {
+  if (style === "journalism") {
+    return {
+      fallbackLabel: "Báo thể thao",
+      cardCls: "bg-amber-500/10 hover:bg-amber-500/18",
+      badgeCls: "bg-amber-500/20 text-amber-300",
+    };
+  }
+  if (style === "compact_ui") {
+    return {
+      fallbackLabel: "Gọn nhẹ UI",
+      cardCls: "bg-sky-500/10 hover:bg-sky-500/18",
+      badgeCls: "bg-sky-500/20 text-sky-300",
+    };
+  }
+  return {
+    fallbackLabel: "Sát nghĩa gốc",
+    cardCls: "bg-emerald-500/10 hover:bg-emerald-500/18",
+    badgeCls: "bg-emerald-500/20 text-emerald-300",
+  };
+}
 
 export const Workbench: React.FC<WorkbenchProps> = ({
   detail,
   glossary,
   aiProviderLabel,
+  zenMode,
+  onToggleZenMode,
   onCommit,
   onRevert,
   onToggleBookmark,
@@ -53,6 +98,8 @@ export const Workbench: React.FC<WorkbenchProps> = ({
   const [tmMatches, setTmMatches] = useState<TmMatchDto[]>([]);
   const [loadingTm, setLoadingTm] = useState(false);
   const [translating, setTranslating] = useState(false);
+  const [polishing, setPolishing] = useState(false);
+  const [polishResult, setPolishResult] = useState<PolishResultDto | null>(null);
   const [assistTab, setAssistTab] = useState<"glossary" | "tm" | "diff">("glossary");
   const [copiedKey, setCopiedKey] = useState(false);
 
@@ -64,6 +111,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
       setDraft("");
       setLivePreview("");
       setTmMatches([]);
+      setPolishResult(null);
       lastLoadedKeyRef.current = null;
       return;
     }
@@ -71,6 +119,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({
     setLivePreview(detail.preview_vi);
     if (lastLoadedKeyRef.current !== detail.index) {
       lastLoadedKeyRef.current = detail.index;
+      setPolishResult(null);
       setLoadingTm(true);
       api
         .findTmMatches(detail.index)
@@ -167,6 +216,25 @@ export const Workbench: React.FC<WorkbenchProps> = ({
     }
   };
 
+  const handleAiPolish = async () => {
+    if (!detail || polishing || translating) return;
+    setPolishing(true);
+    try {
+      if (draft !== detail.vietnamese) {
+        await onCommit(detail.index, draft);
+      }
+      const res = await api.aiPolishEntry(detail.index);
+      setPolishResult(res);
+      if (res.suggestions.length === 0) {
+        onNotify("AI không trả về gợi ý chuốt văn nào cho dòng này.", "info");
+      }
+    } catch (err) {
+      onNotify(String(err), "error");
+    } finally {
+      setPolishing(false);
+    }
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "d") {
@@ -181,6 +249,15 @@ export const Workbench: React.FC<WorkbenchProps> = ({
   if (!detail) {
     return (
       <main className="flex flex-1 flex-col items-center justify-center bg-[var(--bg-canvas)] p-10 text-center">
+        {zenMode && (
+          <button
+            onClick={onToggleZenMode}
+            className="mb-5 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/18 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/28"
+          >
+            <Minimize2 className="h-3.5 w-3.5" />
+            <span>Chế độ Tập trung · Thoát (Ctrl+\)</span>
+          </button>
+        )}
         <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/12 text-emerald-400 shadow-[0_0_32px_rgba(16,185,129,0.16)]">
           <Sparkles className="h-7 w-7" />
         </div>
@@ -201,11 +278,88 @@ export const Workbench: React.FC<WorkbenchProps> = ({
   const isDirtyDraft = draft !== detail.vietnamese;
   const charDiff = draft.length - detail.english.length;
 
+  // Live FM27 UI context & overflow metrics
+  const baseCtx = detail.ui_context;
+  const liveEnLen = readableCharLen(detail.english);
+  const liveViLen = readableCharLen(draft);
+  const liveRatioPct = liveEnLen > 0 ? Math.round((liveViLen / liveEnLen) * 100) : 0;
+  const uiKind =
+    baseCtx?.kind ??
+    (liveEnLen > 0 && liveEnLen <= 24 && !detail.english.includes(".")
+      ? "button"
+      : liveEnLen >= 120
+      ? "inbox"
+      : "general");
+  const uiLabel =
+    baseCtx?.label ??
+    (uiKind === "button"
+      ? "Nút bấm / Nhãn UI"
+      : uiKind === "headline"
+      ? "Tiêu đề Tin tức"
+      : uiKind === "inbox"
+      ? "Hộp thư Inbox"
+      : uiKind === "tactics"
+      ? "Chiến thuật / Trận đấu"
+      : "Văn bản chung");
+
+  let overflowRisk: "ok" | "warn" | "high" = "ok";
+  let overflowWarning: string | null = null;
+  if (!isDirtyDraft && baseCtx) {
+    overflowRisk =
+      baseCtx.overflow_risk === "high"
+        ? "high"
+        : baseCtx.overflow_risk === "warn"
+        ? "warn"
+        : "ok";
+    overflowWarning = baseCtx.warning;
+  } else if (uiKind === "button" && liveEnLen >= 3 && liveEnLen <= 26) {
+    if (liveRatioPct >= 175 && liveViLen >= 16) {
+      overflowRisk = "high";
+      overflowWarning = `Nguy cơ tràn chữ cao trên nút/nhãn UI (${liveViLen} vs ${liveEnLen} ký tự, ${liveRatioPct}%). Nên rút gọn súc tích hơn.`;
+    } else if (liveRatioPct >= 145 && liveViLen >= 12) {
+      overflowRisk = "warn";
+      overflowWarning = `Bản dịch hơi dài cho nút/nhãn UI (${liveViLen} vs ${liveEnLen} ký tự, ${liveRatioPct}%). Cân nhắc viết gọn hơn.`;
+    }
+  } else if (uiKind === "headline" && liveEnLen >= 10) {
+    if (liveRatioPct >= 160 && liveViLen >= 65) {
+      overflowRisk = "high";
+      overflowWarning = `Tiêu đề quá dài (${liveViLen} vs ${liveEnLen} ký tự, ${liveRatioPct}%), dễ bị cắt chữ trên giao diện tin tức.`;
+    } else if (liveRatioPct >= 140 && liveViLen >= 50) {
+      overflowRisk = "warn";
+      overflowWarning = `Tiêu đề hơi dài (${liveViLen} vs ${liveEnLen} ký tự, ${liveRatioPct}%), nên rút gọn để hiển thị đẹp hơn.`;
+    }
+  } else if (liveEnLen >= 15 && liveRatioPct >= 165 && liveViLen >= 40) {
+    overflowRisk = "warn";
+    overflowWarning = `Bản dịch dài hơn nhiều so với bản gốc (${liveViLen} vs ${liveEnLen} ký tự, ${liveRatioPct}%), nên kiểm tra độ gọn trong game.`;
+  }
+
+  const displayedEnLen = !isDirtyDraft && baseCtx ? baseCtx.en_len : liveEnLen;
+  const displayedViLen = !isDirtyDraft && baseCtx ? baseCtx.vi_len : liveViLen;
+  const displayedRatioPct = !isDirtyDraft && baseCtx ? baseCtx.ratio_pct : liveRatioPct;
+  const previewText = livePreview || draft || "(Trống)";
+  const showPreview = Boolean(detail.english || draft);
+
   return (
     <main className="studio-scroll flex min-w-0 flex-1 flex-col overflow-y-auto bg-[var(--bg-canvas)]">
       {/* Top Action & Metadata Bar (No-Border) */}
-      <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between bg-[var(--bg-surface)]/88 px-5 py-2.5 backdrop-blur-md">
-        <div className="flex items-center gap-2">
+      <div className="sticky top-0 z-10 shrink-0 bg-[var(--bg-surface)]/88 px-5 py-2.5 backdrop-blur-md">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 ${
+            zenMode ? "mx-auto w-full max-w-4xl" : "w-full"
+          }`}
+        >
+        <div className="flex flex-wrap items-center gap-2">
+          {zenMode && (
+            <button
+              onClick={onToggleZenMode}
+              title="Thoát chế độ Tập trung (Ctrl+\)"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/18 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/28"
+            >
+              <Minimize2 className="h-3 w-3" />
+              <span>Chế độ Tập trung · Thoát (Ctrl+\)</span>
+            </button>
+          )}
+
           <button
             onClick={() => {
               navigator.clipboard.writeText(String(detail.key_id));
@@ -295,10 +449,15 @@ export const Workbench: React.FC<WorkbenchProps> = ({
             </button>
           </div>
         </div>
+        </div>
       </div>
 
       {/* Main Editor Body */}
-      <div className="flex flex-1 flex-col gap-3.5 p-5">
+      <div
+        className={`flex flex-1 flex-col gap-3.5 p-5 ${
+          zenMode ? "mx-auto w-full max-w-4xl" : ""
+        }`}
+      >
         {/* Developer Context Comment Banner */}
         {detail.comment && (
           <div className="animate-fade-slide flex items-start gap-2.5 rounded-2xl bg-sky-500/10 px-4 py-3">
@@ -398,10 +557,10 @@ export const Workbench: React.FC<WorkbenchProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 onClick={handleAiTranslate}
-                disabled={translating || (!detail.english && !detail.vietnamese)}
+                disabled={translating || polishing || (!detail.english && !detail.vietnamese)}
                 title={`Dịch tự động bằng ${aiProviderLabel}, tự khóa nguyên vẹn thẻ [%...] (Ctrl+D)`}
                 className="flex items-center gap-1.5 rounded-lg bg-violet-500/18 px-2.5 py-1.5 text-[11.5px] font-medium text-violet-200 transition hover:bg-violet-500/28 disabled:opacity-40"
               >
@@ -411,6 +570,20 @@ export const Workbench: React.FC<WorkbenchProps> = ({
                   <Sparkles className="h-3.5 w-3.5" />
                 )}
                 <span>{translating ? "Đang dịch..." : "Dịch thông minh"}</span>
+              </button>
+
+              <button
+                onClick={handleAiPolish}
+                disabled={polishing || translating || (!detail.english && !draft.trim())}
+                title="AI đề xuất 3 văn phong: Báo thể thao · Gọn nhẹ UI · Sát nghĩa gốc"
+                className="flex items-center gap-1.5 rounded-lg bg-amber-500/16 px-2.5 py-1.5 text-[11.5px] font-medium text-amber-200 transition hover:bg-amber-500/26 disabled:opacity-40"
+              >
+                {polishing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Wand2 className="h-3.5 w-3.5" />
+                )}
+                <span>{polishing ? "Đang chuốt..." : "Chuốt 3 sắc thái"}</span>
               </button>
 
               <button
@@ -523,16 +696,197 @@ export const Workbench: React.FC<WorkbenchProps> = ({
           </div>
         </div>
 
-        {/* Live In-Game FM27 Preview Card */}
-        {(detail.qa.has_tokens || draft.includes("{")) && (
+        {/* AI Polish 3-Style Suggestions Panel */}
+        {polishResult && polishResult.suggestions.length > 0 && (
+          <div className="animate-fade-slide tonal-card rounded-2xl p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  <Wand2 className="h-3.5 w-3.5" />
+                  <span>AI Chuốt 3 sắc thái</span>
+                </span>
+                {polishResult.profile_name && (
+                  <span className="rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                    {polishResult.profile_name}
+                  </span>
+                )}
+              </div>
+              <button
+                onClick={() => setPolishResult(null)}
+                title="Đóng bảng gợi ý"
+                className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+              {polishResult.suggestions.map((s, idx) => {
+                const theme = getStyleCardTheme(s.style);
+                const cardLabel = s.label || theme.fallbackLabel;
+                return (
+                  <button
+                    key={`${s.style}_${idx}`}
+                    type="button"
+                    onClick={() => {
+                      setDraft(s.text);
+                      onNotify(`Đã áp dụng sắc thái "${cardLabel}"`, "success");
+                      textareaRef.current?.focus();
+                    }}
+                    className={`flex flex-col justify-between gap-2 rounded-xl p-3 text-left transition ${theme.cardCls}`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[10.5px] font-bold ${theme.badgeCls}`}
+                        >
+                          {cardLabel}
+                        </span>
+                        <span className="tabular-nums text-[10px] text-[var(--text-muted)]">
+                          {readableCharLen(s.text)} ký tự
+                        </span>
+                      </div>
+                      <div className="whitespace-pre-wrap text-[12.5px] font-medium leading-relaxed text-[var(--text-primary)]">
+                        <TokenText text={s.text} compact />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1 text-[10.5px]">
+                      <span className="truncate text-[var(--text-muted)]">
+                        {s.note || "Nhấp để chèn vào ô dịch"}
+                      </span>
+                      <span className="shrink-0 font-semibold text-emerald-300">
+                        Áp dụng →
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Enhanced Live In-Game FM27 Preview & Overflow Meter */}
+        {showPreview && (
           <div className="fm-pitch-card rounded-2xl p-4">
-            <div className="mb-2 flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-emerald-400">
-              <Eye className="h-3.5 w-3.5" />
-              <span>Xem trước hiển thị thực tế trong game FM27</span>
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-emerald-400">
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>Xem trước hiển thị thực tế trong game FM27</span>
+                </span>
+                <span className="rounded-md bg-sky-500/18 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+                  {uiLabel}
+                </span>
+              </div>
+
+              {displayedEnLen > 0 && (
+                <div className="flex items-center gap-2 tabular-nums text-[10.5px]">
+                  <span className="text-[var(--text-muted)]">
+                    VI / EN: {displayedViLen}/{displayedEnLen} ký tự
+                  </span>
+                  <span
+                    className={`rounded-md px-2 py-0.5 font-bold ${
+                      overflowRisk === "high"
+                        ? "bg-rose-500/22 text-rose-300"
+                        : overflowRisk === "warn"
+                        ? "bg-amber-500/22 text-amber-300"
+                        : "bg-emerald-500/18 text-emerald-300"
+                    }`}
+                  >
+                    {displayedRatioPct}%
+                  </span>
+                </div>
+              )}
             </div>
-            <div className="whitespace-pre-wrap rounded-xl bg-black/30 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[#f3ede0]">
-              {livePreview || "(Trống)"}
-            </div>
+
+            {uiKind === "button" ? (
+              <div className="flex items-center justify-center rounded-xl bg-black/28 px-4 py-4">
+                <div
+                  className={`inline-flex max-w-full items-center justify-center rounded-lg bg-[#1c273b] px-4 py-2 text-center text-[13px] font-semibold tracking-wide text-[#f3ede0] shadow-[0_6px_18px_rgba(0,0,0,0.42)] ${
+                    overflowRisk === "high"
+                      ? "shadow-[0_0_0_2px_rgba(244,63,94,0.5)]"
+                      : overflowRisk === "warn"
+                      ? "shadow-[0_0_0_2px_rgba(245,158,11,0.45)]"
+                      : ""
+                  }`}
+                >
+                  <span className="whitespace-pre-wrap break-words">
+                    {previewText}
+                  </span>
+                </div>
+              </div>
+            ) : uiKind === "headline" ? (
+              <div className="rounded-xl bg-gradient-to-r from-[#182438]/95 via-[#131d2e]/95 to-[#1a2235]/95 px-4 py-3 shadow-inner">
+                <div className="mb-1.5 flex items-center gap-1.5">
+                  <Newspaper className="h-3.5 w-3.5 text-emerald-400" />
+                  <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-emerald-300">
+                    FM27 Tin tức
+                  </span>
+                </div>
+                <div className="whitespace-pre-wrap text-[14.5px] font-extrabold uppercase leading-snug tracking-tight text-[#f8fafc]">
+                  {previewText}
+                </div>
+              </div>
+            ) : uiKind === "inbox" ? (
+              <div className="rounded-xl bg-[#0f1726]/92 p-3.5">
+                <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300">
+                      <Mail className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="font-semibold text-[#e2e8f0]">
+                      Hộp thư CLB · Football Manager 27
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-slate-400">Hôm nay</span>
+                </div>
+                <div className="whitespace-pre-wrap text-[13.5px] leading-relaxed text-[#e6edf6]">
+                  {previewText}
+                </div>
+              </div>
+            ) : (
+              <div className="whitespace-pre-wrap rounded-xl bg-black/30 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[#f3ede0]">
+                {previewText}
+              </div>
+            )}
+
+            {/* Live Overflow Meter Bar */}
+            {displayedEnLen > 0 && (
+              <div className="mt-2.5 space-y-1.5">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/25">
+                  <div
+                    className={`h-full rounded-full transition-all duration-200 ${
+                      overflowRisk === "high"
+                        ? "bg-gradient-to-r from-amber-400 to-rose-500"
+                        : overflowRisk === "warn"
+                        ? "bg-gradient-to-r from-emerald-400 to-amber-400"
+                        : "bg-gradient-to-r from-emerald-500 to-teal-300"
+                    }`}
+                    style={{
+                      width: `${Math.min(100, Math.max(4, Math.round((displayedRatioPct / 200) * 100)))}%`,
+                    }}
+                  />
+                </div>
+
+                {overflowWarning && (
+                  <div
+                    className={`flex items-start gap-1.5 rounded-xl px-3 py-2 text-[11.5px] ${
+                      overflowRisk === "high"
+                        ? "bg-rose-500/16 text-rose-200"
+                        : "bg-amber-500/16 text-amber-200"
+                    }`}
+                  >
+                    <AlertTriangle
+                      className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                        overflowRisk === "high" ? "text-rose-400" : "text-amber-400"
+                      }`}
+                    />
+                    <span>{overflowWarning}</span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 

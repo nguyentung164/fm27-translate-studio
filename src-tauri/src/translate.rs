@@ -1,7 +1,9 @@
+use crate::glossary::GlossaryTerm;
+use crate::qa::analyze_entry;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
@@ -1254,6 +1256,550 @@ async fn run_gemini_api(
         .ok_or_else(|| "Gemini API không trả về nội dung dịch.".into())
 }
 
+// ============================================================================
+// Glossary-Aware Prompt Injection, Parallel Worker Pool, 3-Style Polish & Surgical Repair
+// ============================================================================
+
+/// Matches FM27 glossary terms against `english` (case-insensitive substring),
+/// sorted longest English phrase first, deduplicated, and capped at `max_terms`.
+pub fn match_glossary_hints(
+    english: &str,
+    glossary: &[GlossaryTerm],
+    max_terms: usize,
+) -> Vec<(String, String)> {
+    if english.trim().is_empty() || glossary.is_empty() || max_terms == 0 {
+        return Vec::new();
+    }
+    let en_lower = english.to_lowercase();
+    let mut matched: Vec<(usize, String, String, String)> = Vec::new();
+
+    for term in glossary {
+        let t_en = term.en.trim();
+        let t_vi = term.vi.trim();
+        if t_en.is_empty() || t_vi.is_empty() {
+            continue;
+        }
+        let t_en_lower = t_en.to_lowercase();
+        if en_lower.contains(&t_en_lower) {
+            matched.push((
+                t_en.chars().count(),
+                t_en_lower,
+                t_en.to_string(),
+                t_vi.to_string(),
+            ));
+        }
+    }
+
+    // Longest English phrases first (stable sort preserves original order on ties)
+    matched.sort_by(|a, b| b.0.cmp(&a.0));
+
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out = Vec::with_capacity(max_terms.min(matched.len()));
+    for (_, key_lower, en, vi) in matched {
+        if seen.insert(key_lower) {
+            out.push((en, vi));
+            if out.len() >= max_terms {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn format_glossary_block(hints: &[(String, String)]) -> String {
+    if hints.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\nThuật ngữ FM27 bắt buộc dùng chuẩn:");
+    for (en, vi) in hints {
+        out.push_str(&format!("\n- \"{en}\" => \"{vi}\""));
+    }
+    out
+}
+
+fn append_glossary_to_prompt(custom_prompt: &str, hints: &[(String, String)]) -> String {
+    let block = format_glossary_block(hints);
+    if block.is_empty() {
+        return custom_prompt.to_string();
+    }
+    let base = if custom_prompt.trim().is_empty() {
+        default_prompt()
+    } else {
+        custom_prompt.trim().to_string()
+    };
+    format!("{base}{block}")
+}
+
+/// Translates a single entry through the AI pool while injecting matched FM27 glossary terms (up to 8).
+pub async fn translate_with_pool_glossary(
+    english: &str,
+    context: &str,
+    settings: &AiSettings,
+    glossary: &[GlossaryTerm],
+) -> Result<AiTranslateResultDto, String> {
+    let hints = match_glossary_hints(english, glossary, 8);
+    if hints.is_empty() {
+        return translate_with_pool(english, context, settings).await;
+    }
+    let mut effective = settings.clone();
+    effective.custom_prompt = append_glossary_to_prompt(&settings.custom_prompt, &hints);
+    translate_with_pool(english, context, &effective).await
+}
+
+/// Returns up to `concurrency` distinct enabled profile IDs starting from `active_profile_id`,
+/// placing non-cooling profiles ahead of cooling profiles.
+pub fn pick_worker_profile_ids(settings: &AiSettings, concurrency: usize) -> Vec<String> {
+    if concurrency == 0 {
+        return Vec::new();
+    }
+    let enabled: Vec<&AiProfile> = settings.profiles.iter().filter(|p| p.enabled).collect();
+    if enabled.is_empty() {
+        return settings
+            .active_profile()
+            .map(|p| vec![p.id.clone()])
+            .unwrap_or_default();
+    }
+
+    let start_idx = enabled
+        .iter()
+        .position(|p| p.id == settings.active_profile_id)
+        .unwrap_or(0);
+
+    let mut ordered = Vec::with_capacity(enabled.len());
+    for i in 0..enabled.len() {
+        ordered.push(enabled[(start_idx + i) % enabled.len()]);
+    }
+
+    let now = now_ms();
+    let rt = pool_runtime().lock().unwrap();
+    let mut ready = Vec::new();
+    let mut cooling = Vec::new();
+    for p in ordered {
+        let cd = rt
+            .by_id
+            .get(&p.id)
+            .map(|s| s.cooldown_until_ms)
+            .unwrap_or(0);
+        if cd <= now {
+            ready.push(p.id.clone());
+        } else {
+            cooling.push((cd, p.id.clone()));
+        }
+    }
+    cooling.sort_by_key(|x| x.0);
+    ready.extend(cooling.into_iter().map(|x| x.1));
+
+    let mut seen = HashSet::new();
+    let mut out = Vec::with_capacity(concurrency.min(ready.len()));
+    for id in ready {
+        if seen.insert(id.clone()) {
+            out.push(id);
+            if out.len() >= concurrency {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Parallel-worker chunk translator: pins the worker to `preferred_profile_id` (disabling round-robin
+/// contention while preserving auto-failover and 429 cooldowns) and injects combined glossary hints (up to 12).
+pub async fn translate_chunk_for_worker(
+    items: &[(usize, String, String)],
+    settings: &AiSettings,
+    glossary: &[GlossaryTerm],
+    preferred_profile_id: Option<&str>,
+) -> Result<(Vec<(usize, String)>, String, String, Option<String>), String> {
+    if items.is_empty() {
+        return Ok((Vec::new(), String::new(), String::new(), None));
+    }
+
+    let mut worker_settings = settings.clone();
+    if let Some(pid) = preferred_profile_id {
+        if !pid.trim().is_empty() {
+            worker_settings.active_profile_id = pid.to_string();
+            worker_settings.round_robin = false;
+        }
+    }
+
+    if !glossary.is_empty() {
+        let combined_en: String = items
+            .iter()
+            .map(|(_, en, _)| en.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let hints = match_glossary_hints(&combined_en, glossary, 12);
+        if !hints.is_empty() {
+            worker_settings.custom_prompt =
+                append_glossary_to_prompt(&worker_settings.custom_prompt, &hints);
+        }
+    }
+
+    translate_chunk_with_pool(items, &worker_settings).await
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PolishSuggestionDto {
+    pub style: String, // "journalism" | "compact_ui" | "faithful"
+    pub label: String, // "Báo thể thao" | "Gọn nhẹ UI" | "Sát nghĩa gốc"
+    pub text: String,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PolishResultDto {
+    pub suggestions: Vec<PolishSuggestionDto>,
+    pub profile_name: String,
+}
+
+fn shield_tokens_with_shared_map(primary: &str, secondary: &str) -> (String, String, Vec<String>) {
+    let mut tokens: Vec<String> = Vec::new();
+    let shielded_primary = shield_re()
+        .replace_all(primary, |caps: &regex::Captures| {
+            let tok = caps.get(0).unwrap().as_str();
+            if let Some(existing_idx) = tokens.iter().position(|t| t == tok) {
+                format!("__FMTOK{existing_idx}__")
+            } else {
+                let idx = tokens.len();
+                tokens.push(tok.to_string());
+                format!("__FMTOK{idx}__")
+            }
+        })
+        .into_owned();
+
+    let shielded_secondary = shield_re()
+        .replace_all(secondary, |caps: &regex::Captures| {
+            let tok = caps.get(0).unwrap().as_str();
+            if let Some(existing_idx) = tokens.iter().position(|t| t == tok) {
+                format!("__FMTOK{existing_idx}__")
+            } else {
+                let idx = tokens.len();
+                tokens.push(tok.to_string());
+                format!("__FMTOK{idx}__")
+            }
+        })
+        .into_owned();
+
+    (shielded_primary, shielded_secondary, tokens)
+}
+
+fn select_llm_candidates(settings: &AiSettings) -> Vec<AiProfile> {
+    let direct: Vec<AiProfile> = select_candidates(settings)
+        .into_iter()
+        .filter(|p| p.provider != "google")
+        .collect();
+    if !direct.is_empty() {
+        return direct;
+    }
+
+    let enabled_llms: Vec<AiProfile> = settings
+        .profiles
+        .iter()
+        .filter(|p| p.enabled && p.provider != "google")
+        .cloned()
+        .collect();
+    if enabled_llms.is_empty() {
+        return Vec::new();
+    }
+
+    let now = now_ms();
+    let rt = pool_runtime().lock().unwrap();
+    let mut ready = Vec::new();
+    let mut cooling = Vec::new();
+    for p in enabled_llms {
+        let cd = rt
+            .by_id
+            .get(&p.id)
+            .map(|s| s.cooldown_until_ms)
+            .unwrap_or(0);
+        if cd <= now {
+            ready.push(p);
+        } else {
+            cooling.push((cd, p));
+        }
+    }
+    cooling.sort_by_key(|x| x.0);
+    ready.extend(cooling.into_iter().map(|x| x.1));
+    ready
+}
+
+fn parse_polish_json(raw: &str) -> Option<Vec<(&'static str, &'static str, &'static str, String)>> {
+    let trimmed = raw.trim();
+    let start = trimmed.find('{')?;
+    let end = trimmed.rfind('}')?;
+    if end <= start {
+        return None;
+    }
+    let slice = &trimmed[start..=end];
+    let v: serde_json::Value = serde_json::from_str(slice).ok()?;
+    let specs: &[(&str, &str, &str)] = &[
+        (
+            "journalism",
+            "Báo thể thao",
+            "Văn phong báo chí bóng đá sinh động, tự nhiên và giàu sắc thái.",
+        ),
+        (
+            "compact_ui",
+            "Gọn nhẹ UI",
+            "Rút gọn súc tích để hiển thị đẹp, hạn chế tràn khung giao diện FM27.",
+        ),
+        (
+            "faithful",
+            "Sát nghĩa gốc",
+            "Bám sát nguyên văn tiếng Anh và chuẩn thuật ngữ chuyên môn FM27.",
+        ),
+    ];
+    let mut out = Vec::with_capacity(3);
+    for (key, label, note) in specs {
+        if let Some(txt) = v.get(*key).and_then(|val| val.as_str()) {
+            let cleaned = txt.trim();
+            if !cleaned.is_empty() {
+                out.push((*key, *label, *note, cleaned.to_string()));
+            }
+        }
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+/// Generates 3 distinct Vietnamese polish variants ("journalism", "compact_ui", "faithful") using enabled LLM profiles.
+pub async fn polish_entry_with_pool(
+    english: &str,
+    current_vi: &str,
+    context: &str,
+    settings: &AiSettings,
+    glossary: &[GlossaryTerm],
+) -> Result<PolishResultDto, String> {
+    if english.trim().is_empty() && current_vi.trim().is_empty() {
+        return Err("Chuỗi trống, không có nội dung để chuốt văn.".into());
+    }
+
+    let llm_candidates = select_llm_candidates(settings);
+    if llm_candidates.is_empty() {
+        return Err("Tính năng Chuốt văn 3 sắc thái cần hồ sơ AI (Gemini / Codex / Claude / OpenAI), không hỗ trợ Google Translate thường.".into());
+    }
+
+    let (shielded_en, shielded_vi, tokens) = shield_tokens_with_shared_map(english, current_vi);
+    let hints = match_glossary_hints(english, glossary, 8);
+    let glossary_block = format_glossary_block(&hints);
+
+    let ctx_section = if context.trim().is_empty() {
+        String::new()
+    } else {
+        format!("\nNgữ cảnh trong game FM27: {}", context.trim())
+    };
+    let vi_display = if shielded_vi.trim().is_empty() {
+        "(chưa có bản dịch)"
+    } else {
+        shielded_vi.as_str()
+    };
+
+    let system_prompt = "Bạn là biên tập viên Việt hóa Football Manager 27 chuyên nghiệp. Tuyệt đối giữ nguyên mọi thẻ __FMTOK0__, __FMTOK1__... và chỉ trả về DUY NHẤT một đối tượng JSON hợp lệ.";
+    let full_prompt = format!(
+        "{system_prompt}{glossary_block}{ctx_section}\n\nHãy chuốt lại bản dịch tiếng Việt sau theo 3 sắc thái khác nhau:\n- \"journalism\": Văn phong báo thể thao Việt Nam sinh động, tự nhiên, cuốn hút.\n- \"compact_ui\": Ngắn gọn, súc tích tối đa để tránh tràn chữ trên giao diện FM27.\n- \"faithful\": Sát nghĩa gốc tiếng Anh, chuẩn xác thuật ngữ chuyên môn.\n\nQUY TẮC BẮT BUỘC:\n1. Giữ nguyên tuyệt đối từng thẻ __FMTOK0__, __FMTOK1__... giống y hệt bản gốc.\n2. Chỉ trả về DUY NHẤT 1 đối tượng JSON hợp lệ có đúng 3 khóa: {{\"journalism\":\"...\",\"compact_ui\":\"...\",\"faithful\":\"...\"}}, KHÔNG kèm giải thích.\n\nBản gốc tiếng Anh (EN):\n{shielded_en}\n\nBản dịch hiện tại (VI):\n{vi_display}"
+    );
+
+    let mut last_err = String::from("Không có hồ sơ AI nào khả dụng.");
+    for profile in &llm_candidates {
+        match run_raw_prompt_on_profile(&full_prompt, profile, system_prompt).await {
+            Ok(raw_text) => {
+                if let Some(parsed) = parse_polish_json(&raw_text) {
+                    let suggestions = parsed
+                        .into_iter()
+                        .map(|(style, label, note, raw_variant)| PolishSuggestionDto {
+                            style: style.to_string(),
+                            label: label.to_string(),
+                            text: restore_tokens(&raw_variant, &tokens),
+                            note: note.to_string(),
+                        })
+                        .collect();
+                    {
+                        let mut rt = pool_runtime().lock().unwrap();
+                        let entry = rt.by_id.entry(profile.id.clone()).or_default();
+                        entry.used_count += 1;
+                        entry.cooldown_until_ms = 0;
+                        entry.last_error.clear();
+                    }
+                    return Ok(PolishResultDto {
+                        suggestions,
+                        profile_name: profile.name.clone(),
+                    });
+                } else {
+                    let err = "AI không trả về JSON hợp lệ cho Chuốt văn 3 sắc thái.".to_string();
+                    {
+                        let mut rt = pool_runtime().lock().unwrap();
+                        let entry = rt.by_id.entry(profile.id.clone()).or_default();
+                        entry.cooldown_until_ms = now_ms() + 15_000;
+                        entry.last_error = err.clone();
+                    }
+                    last_err = format!("[{}] {}", profile.name, err);
+                }
+            }
+            Err(err) => {
+                let cd_ms = if is_rate_limit_error(&err) {
+                    65_000
+                } else {
+                    15_000
+                };
+                {
+                    let mut rt = pool_runtime().lock().unwrap();
+                    let entry = rt.by_id.entry(profile.id.clone()).or_default();
+                    entry.cooldown_until_ms = now_ms() + cd_ms;
+                    entry.last_error = err.clone();
+                }
+                last_err = format!("[{}] {}", profile.name, err);
+            }
+        }
+    }
+
+    Err(last_err)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TokenRepairOutcome {
+    pub repaired_vi: String,
+    pub profile_name: String,
+    pub qa_passed: bool,
+}
+
+fn clean_single_line_reply(raw: &str, english: &str) -> String {
+    let mut s = raw.trim();
+    if let Some(rest) = s.strip_prefix("```") {
+        if let Some(nl) = rest.find('\n') {
+            s = rest[nl + 1..].trim();
+        } else {
+            s = rest.trim();
+        }
+        if let Some(before) = s.strip_suffix("```") {
+            s = before.trim();
+        }
+    }
+    let en_trim = english.trim();
+    if !(en_trim.starts_with('"') && en_trim.ends_with('"')) {
+        s = s.trim_matches('"').trim();
+    }
+    if !(en_trim.starts_with('\'') && en_trim.ends_with('\''))
+        && s.starts_with('\'')
+        && s.ends_with('\'')
+        && s.len() >= 2
+    {
+        s = s[1..s.len() - 1].trim();
+    }
+    s.to_string()
+}
+
+/// Surgically repairs broken FM27 `[%...]` tokens in a Vietnamese translation using enabled LLM profiles
+/// (with 429 cooldown + failover), or falls back to `translate_with_pool_glossary` if only Google Free is configured.
+pub async fn repair_broken_tokens_with_pool(
+    english: &str,
+    broken_vi: &str,
+    context: &str,
+    missing_tokens: &[String],
+    extra_tokens: &[String],
+    syntax_errors: &[String],
+    settings: &AiSettings,
+    glossary: &[GlossaryTerm],
+) -> Result<TokenRepairOutcome, String> {
+    if english.trim().is_empty() {
+        let qa = analyze_entry(english, broken_vi);
+        return Ok(TokenRepairOutcome {
+            repaired_vi: broken_vi.to_string(),
+            profile_name: String::new(),
+            qa_passed: !qa.broken_token,
+        });
+    }
+
+    let llm_candidates = select_llm_candidates(settings);
+    if llm_candidates.is_empty() {
+        // Fallback cleanly to token-shielded translation (e.g. Google Translate Free)
+        let fallback = translate_with_pool_glossary(english, context, settings, glossary).await?;
+        let repaired_vi = clean_single_line_reply(&fallback.translated, english);
+        let qa = analyze_entry(english, &repaired_vi);
+        return Ok(TokenRepairOutcome {
+            repaired_vi,
+            profile_name: fallback.profile_name,
+            qa_passed: !qa.broken_token,
+        });
+    }
+
+    let hints = match_glossary_hints(english, glossary, 8);
+    let glossary_block = format_glossary_block(&hints);
+
+    let mut issue_lines = Vec::new();
+    if !missing_tokens.is_empty() {
+        issue_lines.push(format!(
+            "- Thiếu thẻ biến bắt buộc: {}",
+            missing_tokens.join(", ")
+        ));
+    }
+    if !extra_tokens.is_empty() {
+        issue_lines.push(format!(
+            "- Thừa hoặc sai tên thẻ biến: {}",
+            extra_tokens.join(", ")
+        ));
+    }
+    if !syntax_errors.is_empty() {
+        issue_lines.push(format!("- Lỗi cú pháp thẻ: {}", syntax_errors.join("; ")));
+    }
+    let issues_block = if issue_lines.is_empty() {
+        "- Cần đối chiếu lại toàn bộ thẻ [%...] khớp chính xác với bản gốc tiếng Anh.".to_string()
+    } else {
+        issue_lines.join("\n")
+    };
+
+    let ctx_section = if context.trim().is_empty() {
+        String::new()
+    } else {
+        format!("\nNgữ cảnh trong game FM27: {}", context.trim())
+    };
+
+    let system_prompt = "Bạn là chuyên gia sửa lỗi thẻ biến [%...] cho bản Việt hóa Football Manager 27. CHỈ sửa lỗi thẻ biến, giữ nguyên nghĩa và văn phong tiếng Việt. Chỉ trả về DUY NHẤT 1 dòng tiếng Việt đã sửa, không giải thích, không ngoặc kép.";
+    let full_prompt = format!(
+        "{system_prompt}{glossary_block}{ctx_section}\n\nBản gốc tiếng Anh (EN):\n{english}\n\nBản dịch tiếng Việt đang bị lỗi thẻ (VI):\n{broken_vi}\n\nLỗi QA phát hiện:\n{issues_block}\n\nYÊU CẦU:\n1. CHỈ sửa đúng các thẻ [%...] bị thiếu, sai, thừa hoặc chưa đóng ngoặc sao cho khớp chính xác từng ký tự với bản gốc tiếng Anh.\n2. Giữ nguyên ý nghĩa và văn phong tự nhiên của bản dịch tiếng Việt hiện có.\n3. Chỉ xuất DUY NHẤT dòng bản dịch tiếng Việt đã sửa, không thêm lời dẫn hay dấu ngoặc kép."
+    );
+
+    let mut last_err = String::from("Không có hồ sơ AI nào khả dụng.");
+    for profile in &llm_candidates {
+        match run_raw_prompt_on_profile(&full_prompt, profile, system_prompt).await {
+            Ok(raw_text) => {
+                let repaired_vi = clean_single_line_reply(&raw_text, english);
+                let qa = analyze_entry(english, &repaired_vi);
+                {
+                    let mut rt = pool_runtime().lock().unwrap();
+                    let entry = rt.by_id.entry(profile.id.clone()).or_default();
+                    entry.used_count += 1;
+                    entry.cooldown_until_ms = 0;
+                    entry.last_error.clear();
+                }
+                return Ok(TokenRepairOutcome {
+                    repaired_vi,
+                    profile_name: profile.name.clone(),
+                    qa_passed: !qa.broken_token,
+                });
+            }
+            Err(err) => {
+                let cd_ms = if is_rate_limit_error(&err) {
+                    65_000
+                } else {
+                    15_000
+                };
+                {
+                    let mut rt = pool_runtime().lock().unwrap();
+                    let entry = rt.by_id.entry(profile.id.clone()).or_default();
+                    entry.cooldown_until_ms = now_ms() + cd_ms;
+                    entry.last_error = err.clone();
+                }
+                last_err = format!("[{}] {}", profile.name, err);
+            }
+        }
+    }
+
+    Err(last_err)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1551,5 +2097,493 @@ mod tests {
             translated.contains("[%person#1-surname]") && translated.contains("[%team#1-short]"),
             "FM27 tokens must survive Codex CLI intact, got: {translated}"
         );
+    }
+
+    fn spawn_mock_openai_capture_server(
+        status_line: &'static str,
+        body: String,
+    ) -> (String, std::sync::Arc<Mutex<String>>, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock capture server");
+        let port = listener.local_addr().unwrap().port();
+        let captured = std::sync::Arc::new(Mutex::new(String::new()));
+        let cap_clone = captured.clone();
+        let handle = thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                let mut raw = Vec::new();
+                let mut tmp = [0u8; 4096];
+                let mut content_len: Option<usize> = None;
+                let mut header_end: Option<usize> = None;
+                loop {
+                    match stream.read(&mut tmp) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            raw.extend_from_slice(&tmp[..n]);
+                            if header_end.is_none() {
+                                if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                                    header_end = Some(pos + 4);
+                                    let hdrs = String::from_utf8_lossy(&raw[..pos]);
+                                    for line in hdrs.lines() {
+                                        if let Some((k, v)) = line.split_once(':') {
+                                            if k.trim().eq_ignore_ascii_case("content-length") {
+                                                content_len = v.trim().parse::<usize>().ok();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if let Some(hend) = header_end {
+                                if let Some(clen) = content_len {
+                                    if raw.len() >= hend + clen {
+                                        break;
+                                    }
+                                } else {
+                                    break;
+                                }
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+                let body_str = if let Some(hend) = header_end {
+                    String::from_utf8_lossy(&raw[hend..]).into_owned()
+                } else {
+                    String::from_utf8_lossy(&raw).into_owned()
+                };
+                *cap_clone.lock().unwrap() = body_str;
+
+                let resp = format!(
+                    "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        (format!("http://127.0.0.1:{port}/v1"), captured, handle)
+    }
+
+    fn sample_glossary() -> Vec<GlossaryTerm> {
+        vec![
+            GlossaryTerm {
+                en: "Passing".into(),
+                vi: "Chuyền bóng".into(),
+                category: "Chỉ số".into(),
+                note: String::new(),
+            },
+            GlossaryTerm {
+                en: "Release Clause".into(),
+                vi: "Điều khoản giải phóng".into(),
+                category: "Chuyển nhượng".into(),
+                note: String::new(),
+            },
+            GlossaryTerm {
+                en: "Deep-Lying Playmaker".into(),
+                vi: "Tiền vệ kiến thiết lùi sâu".into(),
+                category: "Vai trò".into(),
+                note: String::new(),
+            },
+            GlossaryTerm {
+                en: "passing".into(),
+                vi: "Trùng lặp".into(),
+                category: "Chỉ số".into(),
+                note: String::new(),
+            },
+            GlossaryTerm {
+                en: "Clean Sheet".into(),
+                vi: "Giữ sạch lưới".into(),
+                category: "Trận đấu".into(),
+                note: String::new(),
+            },
+        ]
+    }
+
+    #[test]
+    fn match_glossary_hints_sorts_longest_first_dedups_and_caps() {
+        let glossary = sample_glossary();
+        let en = "The deep-lying playmaker triggered a Release Clause with great passing and a clean sheet.";
+        let hints = match_glossary_hints(en, &glossary, 3);
+        assert_eq!(hints.len(), 3);
+        assert_eq!(hints[0].0, "Deep-Lying Playmaker");
+        assert_eq!(hints[1].0, "Release Clause");
+        assert_eq!(hints[2].0, "Clean Sheet");
+
+        // All 4 unique matches (duplicate "passing" omitted)
+        let all_hints = match_glossary_hints(en, &glossary, 10);
+        assert_eq!(all_hints.len(), 4);
+        assert_eq!(all_hints[3], ("Passing".to_string(), "Chuyền bóng".to_string()));
+
+        let block = format_glossary_block(&hints);
+        assert!(block.contains("Thuật ngữ FM27 bắt buộc dùng chuẩn:"));
+        assert!(block.contains("- \"Deep-Lying Playmaker\" => \"Tiền vệ kiến thiết lùi sâu\""));
+    }
+
+    #[test]
+    fn pick_worker_profile_ids_respects_active_enabled_and_cooldowns() {
+        {
+            let mut rt = pool_runtime().lock().unwrap();
+            rt.by_id.insert(
+                "worker_pick_a".into(),
+                ProfileRuntime {
+                    cooldown_until_ms: now_ms() + 60_000,
+                    used_count: 0,
+                    last_error: "429".into(),
+                },
+            );
+        }
+
+        let make_prof = |id: &str, enabled: bool| AiProfile {
+            id: id.into(),
+            name: id.into(),
+            provider: "openai".into(),
+            api_key: "k".into(),
+            base_url: String::new(),
+            model: String::new(),
+            profile_dir: String::new(),
+            enabled,
+        };
+        let settings = AiSettings {
+            profiles: vec![
+                make_prof("worker_pick_a", true),
+                make_prof("worker_pick_b", false),
+                make_prof("worker_pick_c", true),
+                make_prof("worker_pick_d", true),
+            ],
+            active_profile_id: "worker_pick_a".into(),
+            auto_rotate: true,
+            round_robin: true,
+            ..Default::default()
+        };
+
+        let picked = pick_worker_profile_ids(&settings, 2);
+        assert_eq!(picked, vec!["worker_pick_c".to_string(), "worker_pick_d".to_string()]);
+
+        let picked_all = pick_worker_profile_ids(&settings, 5);
+        assert_eq!(
+            picked_all,
+            vec![
+                "worker_pick_c".to_string(),
+                "worker_pick_d".to_string(),
+                "worker_pick_a".to_string()
+            ]
+        );
+
+        clear_profile_cooldown("worker_pick_a");
+        let picked_after_clear = pick_worker_profile_ids(&settings, 2);
+        assert_eq!(
+            picked_after_clear,
+            vec!["worker_pick_a".to_string(), "worker_pick_c".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn translate_with_pool_glossary_and_worker_chunk_inject_hints() {
+        let ok_single = json!({
+            "choices": [{
+                "message": {
+                    "content": "__FMTOK0__ đã kích hoạt Điều khoản giải phóng."
+                }
+            }]
+        })
+        .to_string();
+        let (url_single, cap_single, h1) = spawn_mock_openai_capture_server("200 OK", ok_single);
+
+        let batch_reply = json!([
+            {"id": 1, "vi": "Tiền vệ kiến thiết lùi sâu giữ sạch lưới."},
+            {"id": 2, "vi": "__FMTOK0__ kích hoạt Điều khoản giải phóng."}
+        ])
+        .to_string();
+        let ok_batch = json!({
+            "choices": [{ "message": { "content": batch_reply } }]
+        })
+        .to_string();
+        let (url_worker, cap_worker, h2) = spawn_mock_openai_capture_server("200 OK", ok_batch);
+
+        let settings = AiSettings {
+            profiles: vec![
+                AiProfile {
+                    id: "gloss_p1".into(),
+                    name: "Glossary Acc 1".into(),
+                    provider: "openai".into(),
+                    api_key: "k1".into(),
+                    base_url: url_single,
+                    model: "m".into(),
+                    profile_dir: String::new(),
+                    enabled: true,
+                },
+                AiProfile {
+                    id: "gloss_p2".into(),
+                    name: "Glossary Acc 2".into(),
+                    provider: "openai".into(),
+                    api_key: "k2".into(),
+                    base_url: url_worker,
+                    model: "m".into(),
+                    profile_dir: String::new(),
+                    enabled: true,
+                },
+            ],
+            active_profile_id: "gloss_p1".into(),
+            auto_rotate: true,
+            round_robin: true,
+            ..Default::default()
+        };
+        let glossary = sample_glossary();
+
+        let single_res = translate_with_pool_glossary(
+            "[%team#1-short] activated the Release Clause.",
+            "transfer",
+            &AiSettings {
+                round_robin: false,
+                ..settings.clone()
+            },
+            &glossary,
+        )
+        .await
+        .expect("glossary single translation should succeed");
+        h1.join().unwrap();
+        assert_eq!(single_res.translated, "[%team#1-short] đã kích hoạt Điều khoản giải phóng.");
+        let req1 = cap_single.lock().unwrap().clone();
+        assert!(req1.contains("Release Clause") && req1.contains("Điều khoản giải phóng"));
+
+        let items = vec![
+            (1usize, "Deep-Lying Playmaker kept a Clean Sheet.".to_string(), "match".to_string()),
+            (2usize, "[%team#1-short] met the Release Clause.".to_string(), "transfer".to_string()),
+        ];
+        let (pairs, pid, _, _) =
+            translate_chunk_for_worker(&items, &settings, &glossary, Some("gloss_p2"))
+                .await
+                .expect("worker chunk translation should pin to gloss_p2");
+        h2.join().unwrap();
+        assert_eq!(pid, "gloss_p2");
+        assert_eq!(pairs.len(), 2);
+        assert_eq!(pairs[1].1, "[%team#1-short] kích hoạt Điều khoản giải phóng.");
+        let req2 = cap_worker.lock().unwrap().clone();
+        assert!(req2.contains("Deep-Lying Playmaker"));
+        assert!(req2.contains("Clean Sheet"));
+        assert!(req2.contains("Release Clause"));
+    }
+
+    #[tokio::test]
+    async fn polish_entry_with_pool_handles_google_only_error_and_failover_with_token_alignment() {
+        // 1. Google-only must return exact Vietnamese error
+        let google_only = AiSettings {
+            profiles: vec![AiProfile {
+                id: "only_google_polish".into(),
+                name: "Google Free".into(),
+                provider: "google".into(),
+                api_key: String::new(),
+                base_url: String::new(),
+                model: String::new(),
+                profile_dir: String::new(),
+                enabled: true,
+            }],
+            active_profile_id: "only_google_polish".into(),
+            ..Default::default()
+        };
+        let err = polish_entry_with_pool("Test", "Thử", "", &google_only, &[])
+            .await
+            .expect_err("Google-only should fail for 3-style polish");
+        assert_eq!(
+            err,
+            "Tính năng Chuốt văn 3 sắc thái cần hồ sơ AI (Gemini / Codex / Claude / OpenAI), không hỗ trợ Google Translate thường."
+        );
+
+        // 2. Skips Google, fails over on 429, aligns tokens, strips ```json fences, restores tokens
+        let (url_429, h1) = spawn_mock_openai_server(
+            "429 Too Many Requests",
+            r#"{"error":{"message":"429 rate limit"}}"#.to_string(),
+        );
+        let fenced_json = "```json\n{\"journalism\":\"__FMTOK0__ chính thức cập bến __FMTOK1__!\",\"compact_ui\":\"__FMTOK0__ sang __FMTOK1__\",\"faithful\":\"__FMTOK0__ đã ký hợp đồng với __FMTOK1__.\"}\n```";
+        let ok_body = json!({
+            "choices": [{ "message": { "content": fenced_json } }]
+        })
+        .to_string();
+        let (url_ok, cap_ok, h2) = spawn_mock_openai_capture_server("200 OK", ok_body);
+
+        let settings = AiSettings {
+            profiles: vec![
+                AiProfile {
+                    id: "polish_google_skip".into(),
+                    name: "Google Free".into(),
+                    provider: "google".into(),
+                    api_key: String::new(),
+                    base_url: String::new(),
+                    model: String::new(),
+                    profile_dir: String::new(),
+                    enabled: true,
+                },
+                AiProfile {
+                    id: "polish_429_acc".into(),
+                    name: "Polish 429".into(),
+                    provider: "openai".into(),
+                    api_key: "k1".into(),
+                    base_url: url_429,
+                    model: "m".into(),
+                    profile_dir: String::new(),
+                    enabled: true,
+                },
+                AiProfile {
+                    id: "polish_ok_acc".into(),
+                    name: "Polish Backup".into(),
+                    provider: "openai".into(),
+                    api_key: "k2".into(),
+                    base_url: url_ok,
+                    model: "m".into(),
+                    profile_dir: String::new(),
+                    enabled: true,
+                },
+            ],
+            active_profile_id: "polish_google_skip".into(),
+            auto_rotate: true,
+            round_robin: false,
+            ..Default::default()
+        };
+
+        let res = polish_entry_with_pool(
+            "[%person#1-surname] has signed for [%team#1-short].",
+            "[%team#1-short] vừa chiêu mộ [%person#1-surname].",
+            "transfer news",
+            &settings,
+            &sample_glossary(),
+        )
+        .await
+        .expect("polish should skip google and fail over from 429 to backup");
+
+        h1.join().unwrap();
+        h2.join().unwrap();
+
+        assert_eq!(res.profile_name, "Polish Backup");
+        assert_eq!(res.suggestions.len(), 3);
+        assert_eq!(res.suggestions[0].style, "journalism");
+        assert_eq!(res.suggestions[0].label, "Báo thể thao");
+        assert_eq!(
+            res.suggestions[0].text,
+            "[%person#1-surname] chính thức cập bến [%team#1-short]!"
+        );
+        assert_eq!(res.suggestions[1].style, "compact_ui");
+        assert_eq!(res.suggestions[1].label, "Gọn nhẹ UI");
+        assert_eq!(res.suggestions[1].text, "[%person#1-surname] sang [%team#1-short]");
+        assert_eq!(res.suggestions[2].style, "faithful");
+        assert_eq!(res.suggestions[2].label, "Sát nghĩa gốc");
+
+        // Verify current_vi aligned [%team#1-short] -> __FMTOK1__ and [%person#1-surname] -> __FMTOK0__
+        let sent_body = cap_ok.lock().unwrap().clone();
+        assert!(sent_body.contains("__FMTOK1__ vừa chiêu mộ __FMTOK0__"));
+
+        clear_profile_cooldown("polish_429_acc");
+    }
+
+    #[tokio::test]
+    async fn repair_broken_tokens_with_pool_repairs_and_verifies_qa() {
+        let (url_429, h1) = spawn_mock_openai_server(
+            "429 Too Many Requests",
+            r#"{"error":{"message":"RESOURCE_EXHAUSTED"}}"#.to_string(),
+        );
+        let ok_body = json!({
+            "choices": [{
+                "message": {
+                    "content": "\"[%person#1-surname] đã ghi bàn cho [%team#1-short]!\""
+                }
+            }]
+        })
+        .to_string();
+        let (url_ok, cap_ok, h2) = spawn_mock_openai_capture_server("200 OK", ok_body);
+
+        let settings = AiSettings {
+            profiles: vec![
+                AiProfile {
+                    id: "repair_429_acc".into(),
+                    name: "Repair 429".into(),
+                    provider: "openai".into(),
+                    api_key: "k1".into(),
+                    base_url: url_429,
+                    model: "m".into(),
+                    profile_dir: String::new(),
+                    enabled: true,
+                },
+                AiProfile {
+                    id: "repair_ok_acc".into(),
+                    name: "Repair Backup".into(),
+                    provider: "openai".into(),
+                    api_key: "k2".into(),
+                    base_url: url_ok,
+                    model: "m".into(),
+                    profile_dir: String::new(),
+                    enabled: true,
+                },
+            ],
+            active_profile_id: "repair_429_acc".into(),
+            auto_rotate: true,
+            round_robin: false,
+            ..Default::default()
+        };
+
+        let outcome = repair_broken_tokens_with_pool(
+            "[%person#1-surname] scored for [%team#1-short]!",
+            "[%person#1-surname đã ghi bàn cho [%club#99]!",
+            "match commentary",
+            &["[%team#1-short]".into()],
+            &["[%club#99]".into()],
+            &["Thẻ biến [%...] chưa đóng dấu ']' hoặc bị lồng sai.".into()],
+            &settings,
+            &sample_glossary(),
+        )
+        .await
+        .expect("repair should fail over and succeed");
+
+        h1.join().unwrap();
+        h2.join().unwrap();
+
+        assert_eq!(outcome.profile_name, "Repair Backup");
+        assert_eq!(
+            outcome.repaired_vi,
+            "[%person#1-surname] đã ghi bàn cho [%team#1-short]!"
+        );
+        assert!(outcome.qa_passed, "QA must pass after valid repair");
+
+        let sent_body = cap_ok.lock().unwrap().clone();
+        assert!(sent_body.contains("[%team#1-short]"));
+        assert!(sent_body.contains("[%club#99]"));
+
+        // Also test qa_passed == false when LLM still returns a broken token
+        let bad_body = json!({
+            "choices": [{
+                "message": {
+                    "content": "[%person#1-surname] đã ghi bàn!"
+                }
+            }]
+        })
+        .to_string();
+        let (url_bad, h3) = spawn_mock_openai_server("200 OK", bad_body);
+        let bad_settings = AiSettings {
+            profiles: vec![AiProfile {
+                id: "repair_bad_acc".into(),
+                name: "Repair Bad".into(),
+                provider: "openai".into(),
+                api_key: "k".into(),
+                base_url: url_bad,
+                model: "m".into(),
+                profile_dir: String::new(),
+                enabled: true,
+            }],
+            active_profile_id: "repair_bad_acc".into(),
+            ..Default::default()
+        };
+        let bad_outcome = repair_broken_tokens_with_pool(
+            "[%person#1-surname] scored for [%team#1-short]!",
+            "đã ghi bàn!",
+            "",
+            &["[%person#1-surname]".into(), "[%team#1-short]".into()],
+            &[],
+            &[],
+            &bad_settings,
+            &[],
+        )
+        .await
+        .expect("repair returns outcome even when qa fails");
+        h3.join().unwrap();
+        assert!(!bad_outcome.qa_passed);
+
+        clear_profile_cooldown("repair_429_acc");
     }
 }

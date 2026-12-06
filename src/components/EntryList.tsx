@@ -9,16 +9,28 @@ import {
   Loader2,
 } from "lucide-react";
 import { api } from "../lib/api";
-import type { EntryRowDto, FilterKind, SearchScope } from "../lib/types";
+import type { EntryRowDto, FilterKind, SearchScope, TopicKind } from "../lib/types";
 import { TokenText } from "./TokenText";
 
 const ROW_HEIGHT = 72;
 const PAGE_SIZE = 120;
 
+const TOPIC_LABELS: Record<TopicKind, string> = {
+  all: "Tất cả chủ đề",
+  transfer: "Chuyển nhượng & HĐ",
+  media: "Họp báo & Truyền thông",
+  match: "Trận đấu & Chiến thuật",
+  squad: "Cầu thủ & Đào tạo trẻ",
+  ui: "Giao diện & Menu",
+  club: "CLB & Giải đấu",
+  other: "Khác",
+};
+
 interface EntryListProps {
   width: number;
   loaded: boolean;
   filter: FilterKind;
+  topic: TopicKind;
   search: string;
   searchScope: SearchScope;
   useRegex: boolean;
@@ -26,6 +38,7 @@ interface EntryListProps {
   selectedIndex: number | null;
   revision: number;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
+  onClearTopic: () => void;
   onSearchChange: (s: string) => void;
   onSearchScopeChange: (s: SearchScope) => void;
   onToggleRegex: () => void;
@@ -50,6 +63,7 @@ export const EntryList: React.FC<EntryListProps> = ({
   width,
   loaded,
   filter,
+  topic,
   search,
   searchScope,
   useRegex,
@@ -57,6 +71,7 @@ export const EntryList: React.FC<EntryListProps> = ({
   selectedIndex,
   revision,
   searchInputRef,
+  onClearTopic,
   onSearchChange,
   onSearchScopeChange,
   onToggleRegex,
@@ -88,7 +103,7 @@ export const EntryList: React.FC<EntryListProps> = ({
       scrollRef.current.scrollTop = 0;
     }
     setScrollTop(0);
-  }, [filter, debouncedSearch, searchScope, useRegex, caseSensitive]);
+  }, [filter, topic, debouncedSearch, searchScope, useRegex, caseSensitive]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -116,6 +131,7 @@ export const EntryList: React.FC<EntryListProps> = ({
           filter,
           search: debouncedSearch,
           search_in: searchScope,
+          topic,
           use_regex: useRegex,
           case_sensitive: caseSensitive,
           offset,
@@ -132,7 +148,7 @@ export const EntryList: React.FC<EntryListProps> = ({
         if (mySeq === reqSeqRef.current) setLoading(false);
       }
     },
-    [loaded, filter, debouncedSearch, searchScope, useRegex, caseSensitive]
+    [loaded, filter, topic, debouncedSearch, searchScope, useRegex, caseSensitive]
   );
 
   useEffect(() => {
@@ -165,6 +181,7 @@ export const EntryList: React.FC<EntryListProps> = ({
             filter,
             search: debouncedSearch,
             search_in: searchScope,
+            topic,
             use_regex: useRegex,
             case_sensitive: caseSensitive,
             offset: newOffset,
@@ -200,6 +217,7 @@ export const EntryList: React.FC<EntryListProps> = ({
       windowOffset,
       rows,
       filter,
+      topic,
       debouncedSearch,
       searchScope,
       useRegex,
@@ -300,7 +318,17 @@ export const EntryList: React.FC<EntryListProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+            {topic !== "all" && (
+              <button
+                onClick={onClearTopic}
+                title="Bỏ lọc chủ đề Game"
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-500/18 px-2 py-0.5 text-[10.5px] font-semibold text-sky-300 transition hover:bg-sky-500/28"
+              >
+                <span>Chủ đề: {TOPIC_LABELS[topic]}</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
             {loading && <Loader2 className="h-3 w-3 animate-spin text-emerald-400" />}
             <span className="tabular-nums font-medium">
               {totalMatched.toLocaleString("vi-VN")} kết quả

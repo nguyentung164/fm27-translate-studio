@@ -1,7 +1,13 @@
+use crate::consistency::collect_unify_updates;
 use crate::glossary::{default_fm_glossary, GlossaryTerm};
 use crate::ltc::{LtcEntry, LtcFile};
 use crate::ltf::{export_ltf_file, load_ltf_or_zip};
-use crate::qa::{analyze_entry, render_live_preview, upgrade_legacy_male_tags, QaReport};
+use crate::patch_merger::PatchApplyPlan;
+use crate::qa::{
+    analyze_entry, analyze_ui_context, classify_topic, render_live_preview, topic_code_from_str,
+    upgrade_legacy_male_tags, QaReport, UiContextReport, TOPIC_CLUB, TOPIC_MATCH, TOPIC_MEDIA,
+    TOPIC_OTHER, TOPIC_SQUAD, TOPIC_TRANSFER, TOPIC_UI,
+};
 use crate::translate::AiSettings;
 use regex::RegexBuilder;
 use serde::{Deserialize, Serialize};
@@ -80,6 +86,7 @@ pub struct EntryRecord {
     pub untranslated: bool,
     pub broken_token: bool,
     pub legacy_male_tag: bool,
+    pub topic: u8,
 }
 
 impl EntryRecord {
@@ -102,6 +109,18 @@ pub struct UndoBatch {
     pub changes: Vec<(usize, String, String)>, // (index, old_vi, new_vi)
 }
 
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct TopicCountsDto {
+    pub transfer: usize,
+    pub media: usize,
+    #[serde(rename = "match")]
+    pub match_topic: usize,
+    pub squad: usize,
+    pub ui: usize,
+    pub club: usize,
+    pub other: usize,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkspaceStats {
     pub loaded: bool,
@@ -121,6 +140,7 @@ pub struct WorkspaceStats {
     pub can_redo: bool,
     pub undo_label: String,
     pub redo_label: String,
+    pub topic_counts: TopicCountsDto,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -152,6 +172,7 @@ pub struct EntryDetailDto {
     pub qa: QaReport,
     pub preview_vi: String,
     pub preview_en: String,
+    pub ui_context: UiContextReport,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -169,6 +190,8 @@ pub struct QueryParams {
     pub case_sensitive: bool,
     pub offset: usize,
     pub limit: usize,
+    #[serde(default)]
+    pub topic: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -385,6 +408,7 @@ impl WorkspaceState {
             let english_lower = english.to_lowercase();
             let vietnamese_lower = e.text.to_lowercase();
             let comment_lower = comment.to_lowercase();
+            let topic = classify_topic(&english_lower, &comment_lower);
 
             let mut rec = EntryRecord {
                 index: idx,
@@ -403,6 +427,7 @@ impl WorkspaceState {
                 untranslated: false,
                 broken_token: false,
                 legacy_male_tag: false,
+                topic,
             };
             rec.recompute_qa();
             key_to_index.insert(kid, idx);
@@ -450,6 +475,7 @@ impl WorkspaceState {
         let mut has_tokens = 0usize;
         let mut modified = 0usize;
         let mut bookmarked = 0usize;
+        let mut topic_counts = TopicCountsDto::default();
 
         for e in &self.entries {
             if e.untranslated {
@@ -469,6 +495,16 @@ impl WorkspaceState {
             }
             if e.bookmarked {
                 bookmarked += 1;
+            }
+            match e.topic {
+                TOPIC_TRANSFER => topic_counts.transfer += 1,
+                TOPIC_MEDIA => topic_counts.media += 1,
+                TOPIC_MATCH => topic_counts.match_topic += 1,
+                TOPIC_SQUAD => topic_counts.squad += 1,
+                TOPIC_UI => topic_counts.ui += 1,
+                TOPIC_CLUB => topic_counts.club += 1,
+                TOPIC_OTHER => topic_counts.other += 1,
+                _ => topic_counts.other += 1,
             }
         }
 
@@ -503,6 +539,7 @@ impl WorkspaceState {
                 .last()
                 .map(|u| u.label.clone())
                 .unwrap_or_default(),
+            topic_counts,
         }
     }
 
@@ -534,6 +571,7 @@ impl WorkspaceState {
             None
         };
 
+        let topic_filter = topic_code_from_str(&params.topic);
         let mut total_matched = 0usize;
         let mut rows = Vec::with_capacity(params.limit.min(300));
         let end = params.offset.saturating_add(params.limit);
@@ -541,6 +579,11 @@ impl WorkspaceState {
         for e in &self.entries {
             if !Self::matches_filter(e, &params.filter) {
                 continue;
+            }
+            if let Some(tcode) = topic_filter {
+                if e.topic != tcode {
+                    continue;
+                }
             }
             // Apply scope presence filter even when search box is empty so clicking scope tabs gives instant feedback
             match params.search_in.as_str() {
@@ -636,6 +679,7 @@ impl WorkspaceState {
             .get(index)
             .ok_or_else(|| format!("Không tìm thấy dòng #{index}."))?;
         let qa = analyze_entry(&e.english, &e.vietnamese);
+        let ui_context = analyze_ui_context(&e.english, &e.vietnamese, &e.comment);
         Ok(EntryDetailDto {
             index: e.index,
             key_id: e.key_id,
@@ -649,6 +693,7 @@ impl WorkspaceState {
             qa,
             preview_vi: render_live_preview(&e.vietnamese),
             preview_en: render_live_preview(&e.english),
+            ui_context,
         })
     }
 
@@ -942,12 +987,19 @@ impl WorkspaceState {
     pub fn collect_batch_targets(
         &self,
         filter: &str,
+        topic: &str,
         max_count: usize,
     ) -> Vec<(usize, u32, String, String)> {
+        let topic_filter = topic_code_from_str(topic);
         let mut out = Vec::new();
         for e in &self.entries {
             if !Self::matches_filter(e, filter) {
                 continue;
+            }
+            if let Some(tcode) = topic_filter {
+                if e.topic != tcode {
+                    continue;
+                }
             }
             let src = if !e.english.trim().is_empty() {
                 e.english.clone()
@@ -957,6 +1009,31 @@ impl WorkspaceState {
                 continue;
             };
             out.push((e.index, e.key_id, src, e.comment.clone()));
+            if max_count > 0 && out.len() >= max_count {
+                break;
+            }
+        }
+        out
+    }
+
+    pub fn collect_broken_token_targets(
+        &self,
+        max_count: usize,
+    ) -> Vec<(usize, u32, String, String, String, QaReport)> {
+        let mut out = Vec::new();
+        for e in &self.entries {
+            if !e.broken_token {
+                continue;
+            }
+            let qa = analyze_entry(&e.english, &e.vietnamese);
+            out.push((
+                e.index,
+                e.key_id,
+                e.english.clone(),
+                e.vietnamese.clone(),
+                e.comment.clone(),
+                qa,
+            ));
             if max_count > 0 && out.len() >= max_count {
                 break;
             }
@@ -998,14 +1075,18 @@ impl WorkspaceState {
         for (kid, en, comment) in to_add {
             let idx = self.entries.len();
             let raw_key = 0x1000_0000 | (kid & 0x00FF_FFFF);
+            let english_lower = en.to_lowercase();
+            let vietnamese_lower = english_lower.clone();
+            let comment_lower = comment.to_lowercase();
+            let topic = classify_topic(&english_lower, &comment_lower);
             let mut rec = EntryRecord {
                 index: idx,
                 key_id: kid,
                 raw_key,
                 flag: 1,
-                english_lower: en.to_lowercase(),
-                vietnamese_lower: en.to_lowercase(),
-                comment_lower: comment.to_lowercase(),
+                english_lower,
+                vietnamese_lower,
+                comment_lower,
                 original_vi: String::new(), // marks as modified so user knows it's newly added
                 vietnamese: en.clone(),
                 english: en,
@@ -1015,12 +1096,115 @@ impl WorkspaceState {
                 untranslated: false,
                 broken_token: false,
                 legacy_male_tag: false,
+                topic,
             };
             rec.recompute_qa();
             self.key_to_index.insert(kid, idx);
             self.entries.push(rec);
         }
         count
+    }
+
+    pub fn apply_patch_plan(&mut self, plan: PatchApplyPlan, new_en_path: &str) -> usize {
+        self.en_path = new_en_path.to_string();
+        self.config.last_en_path = Some(new_en_path.to_string());
+
+        let mut updated_en_count = 0usize;
+        for (idx, new_en, new_comment) in plan.updated_en {
+            if let Some(e) = self.entries.get_mut(idx) {
+                if e.english != new_en || e.comment != new_comment {
+                    e.english = new_en;
+                    e.english_lower = e.english.to_lowercase();
+                    e.comment = new_comment;
+                    e.comment_lower = e.comment.to_lowercase();
+                    e.topic = classify_topic(&e.english_lower, &e.comment_lower);
+                    e.recompute_qa();
+                    updated_en_count += 1;
+                }
+            }
+        }
+
+        let mut added = 0usize;
+        let mut added_keys: HashSet<u32> = HashSet::new();
+        for (kid, en, comment, opt_comm_vi) in plan.new_entries {
+            if self.key_to_index.contains_key(&kid) {
+                continue;
+            }
+            let idx = self.entries.len();
+            let raw_key = 0x1000_0000 | (kid & 0x00FF_FFFF);
+            let vi = opt_comm_vi.unwrap_or_else(|| en.clone());
+            let english_lower = en.to_lowercase();
+            let vietnamese_lower = vi.to_lowercase();
+            let comment_lower = comment.to_lowercase();
+            let topic = classify_topic(&english_lower, &comment_lower);
+            let mut rec = EntryRecord {
+                index: idx,
+                key_id: kid,
+                raw_key,
+                flag: 1,
+                english: en,
+                comment,
+                original_vi: String::new(),
+                vietnamese: vi,
+                english_lower,
+                vietnamese_lower,
+                comment_lower,
+                bookmarked: false,
+                has_tokens: false,
+                untranslated: false,
+                broken_token: false,
+                legacy_male_tag: false,
+                topic,
+            };
+            rec.recompute_qa();
+            self.key_to_index.insert(kid, idx);
+            self.entries.push(rec);
+            added_keys.insert(kid);
+            added += 1;
+        }
+        if !added_keys.is_empty() {
+            self.missing_en_entries
+                .retain(|(kid, _, _)| !added_keys.contains(kid));
+        }
+
+        let vi_changed = if !plan.vi_updates.is_empty() {
+            let count_hint = plan.vi_updates.len();
+            self.apply_batch_translations(
+                plan.vi_updates,
+                format!("Cập nhật Patch FM27 ({count_hint} dòng)"),
+            )
+        } else {
+            0
+        };
+
+        for kid in plan.bookmark_key_ids {
+            if let Some(&idx) = self.key_to_index.get(&kid) {
+                if let Some(e) = self.entries.get_mut(idx) {
+                    e.bookmarked = true;
+                }
+                if !self.config.bookmarks.contains(&kid) {
+                    self.config.bookmarks.push(kid);
+                }
+            }
+        }
+
+        let _ = save_app_config(&self.config);
+        added + vi_changed + updated_en_count
+    }
+
+    pub fn apply_consistency_unify(
+        &mut self,
+        english: &str,
+        target_vi: &str,
+        source: &str,
+        from_variants: &[String],
+    ) -> usize {
+        let updates =
+            collect_unify_updates(&self.entries, english, target_vi, source, from_variants);
+        self.apply_batch_translations(
+            updates,
+            format!("Thống nhất thuật ngữ \"{english}\" → \"{target_vi}\""),
+        )
     }
 
     pub fn save_ltc(&mut self, target_path_opt: Option<&str>) -> Result<(String, Option<String>), String> {

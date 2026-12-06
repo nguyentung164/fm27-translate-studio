@@ -9,6 +9,36 @@ export type FilterKind =
 
 export type SearchScope = "all" | "vi" | "en" | "key" | "comment";
 
+export type TopicKind =
+  | "all"
+  | "transfer"
+  | "media"
+  | "match"
+  | "squad"
+  | "ui"
+  | "club"
+  | "other";
+
+export interface TopicCountsDto {
+  transfer: number;
+  media: number;
+  match: number;
+  squad: number;
+  ui: number;
+  club: number;
+  other: number;
+}
+
+export interface UiContextReport {
+  kind: "button" | "headline" | "inbox" | "tactics" | "general" | string;
+  label: string;
+  en_len: number;
+  vi_len: number;
+  ratio_pct: number;
+  overflow_risk: "ok" | "warn" | "high" | string;
+  warning: string | null;
+}
+
 export interface QaReport {
   has_tokens: boolean;
   untranslated: boolean;
@@ -37,6 +67,7 @@ export interface WorkspaceStats {
   can_redo: boolean;
   undo_label: string;
   redo_label: string;
+  topic_counts?: TopicCountsDto;
 }
 
 export interface EntryRowDto {
@@ -66,6 +97,7 @@ export interface EntryDetailDto {
   qa: QaReport;
   preview_vi: string;
   preview_en: string;
+  ui_context?: UiContextReport;
 }
 
 export interface QueryParams {
@@ -76,6 +108,7 @@ export interface QueryParams {
   case_sensitive: boolean;
   offset: number;
   limit: number;
+  topic?: TopicKind;
 }
 
 export interface QueryResultDto {
@@ -182,6 +215,9 @@ export interface BatchProgressEvent {
   last_error: string | null;
   finished: boolean;
   cancelled: boolean;
+  worker_id?: number;
+  worker_profile?: string;
+  worker_state?: string;
 }
 
 export interface AppConfig {
@@ -214,4 +250,115 @@ export interface UndoRedoResultDto {
 export interface BatchActionResultDto {
   affected: number;
   stats: WorkspaceStats;
+}
+
+export interface PolishSuggestionDto {
+  style: "journalism" | "compact_ui" | "faithful" | string;
+  label: string;
+  text: string;
+  note: string;
+}
+
+export interface PolishResultDto {
+  suggestions: PolishSuggestionDto[];
+  profile_name: string;
+}
+
+export interface TokenRepairProposalDto {
+  index: number;
+  key_id: number;
+  english: string;
+  before_vi: string;
+  after_vi: string;
+  qa_passed: boolean;
+  missing_before: string[];
+  extra_before: string[];
+  profile_name: string;
+  error: string | null;
+}
+
+export interface TokenRepairProgressEvent {
+  done: number;
+  total: number;
+  fixed: number;
+  failed: number;
+  key_id: number | null;
+  profile_name: string;
+  finished: boolean;
+}
+
+export interface PatchAddedSampleDto {
+  key_id: number;
+  english: string;
+  comment: string;
+}
+
+export interface PatchChangedEnSampleDto {
+  key_id: number;
+  index: number;
+  old_en: string;
+  new_en: string;
+  current_vi: string;
+}
+
+export interface PatchConflictDto {
+  key_id: number;
+  index: number;
+  english: string;
+  local_vi: string;
+  community_vi: string;
+}
+
+export interface PatchAnalysisDto {
+  new_en_path: string;
+  community_path: string | null;
+  new_en_total: number;
+  added_count: number;
+  changed_en_count: number;
+  safe_community_count: number;
+  conflict_count: number;
+  added_samples: PatchAddedSampleDto[];
+  changed_en_samples: PatchChangedEnSampleDto[];
+  conflicts: PatchConflictDto[];
+}
+
+export interface ConsistencyVariantDto {
+  text: string;
+  count: number;
+  sample_indices: number[];
+  sample_key_ids: number[];
+}
+
+export interface ConsistencyGroupDto {
+  id: string;
+  english: string;
+  source: "glossary" | "repeated_phrase" | string;
+  recommended_vi: string;
+  total_entries: number;
+  variants: ConsistencyVariantDto[];
+}
+
+export interface BackupEntryDto {
+  file_name: string;
+  path: string;
+  size_bytes: number;
+  modified_ts: number;
+  modified_label: string;
+}
+
+export interface BackupDiffSampleDto {
+  key_id: number;
+  index: number;
+  english: string;
+  backup_vi: string;
+  current_vi: string;
+}
+
+export interface BackupDiffDto {
+  backup_path: string;
+  total_backup_entries: number;
+  changed_count: number;
+  added_in_current: number;
+  missing_in_current: number;
+  samples: BackupDiffSampleDto[];
 }

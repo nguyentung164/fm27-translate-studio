@@ -2,7 +2,10 @@ import React from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   BookOpen,
+  Command,
   FolderOpen,
+  Maximize2,
+  Minimize2,
   Minus,
   Moon,
   Redo2,
@@ -23,7 +26,10 @@ interface TitleBarProps {
   stats: WorkspaceStats | null;
   saving: boolean;
   dark: boolean;
+  zenMode: boolean;
   onToggleTheme: () => void;
+  onToggleZenMode: () => void;
+  onOpenPalette: () => void;
   onOpenFile: () => void;
   onSave: () => void;
   onUndo: () => void;
@@ -45,7 +51,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   stats,
   saving,
   dark,
+  zenMode,
   onToggleTheme,
+  onToggleZenMode,
+  onOpenPalette,
   onOpenFile,
   onSave,
   onUndo,
@@ -145,6 +154,37 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
       {/* Right: Studio Tools, Save CTA, Window Controls */}
       <div className="flex items-center gap-1">
+        <button
+          onClick={onOpenPalette}
+          title="Bảng lệnh nhanh (Ctrl+Shift+P)"
+          className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+        >
+          <Command className="h-3.5 w-3.5 text-emerald-400" />
+          <span className="hidden xl:inline">Lệnh nhanh</span>
+        </button>
+
+        <button
+          onClick={onToggleZenMode}
+          disabled={!stats?.loaded}
+          title={
+            zenMode
+              ? "Thoát chế độ Tập trung (Ctrl+\\)"
+              : "Chế độ Tập trung (Ctrl+\\)"
+          }
+          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-35 ${
+            zenMode
+              ? "bg-emerald-500/20 text-emerald-300 shadow-[0_0_0_2px_rgba(16,185,129,0.28)]"
+              : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          {zenMode ? (
+            <Minimize2 className="h-3.5 w-3.5" />
+          ) : (
+            <Maximize2 className="h-3.5 w-3.5" />
+          )}
+          <span className="hidden xl:inline">Tập trung</span>
+        </button>
+
         <button
           onClick={onOpenBatchTranslate}
           disabled={!stats?.loaded}

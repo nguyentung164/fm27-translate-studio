@@ -3,12 +3,14 @@ import { listen } from "@tauri-apps/api/event";
 import {
   AlertTriangle,
   CheckCircle2,
+  Cpu,
   Loader2,
   Play,
   Settings,
   Shuffle,
   Sparkles,
   Square,
+  Tag,
   Users,
   X,
   Zap,
@@ -18,12 +20,14 @@ import type {
   AiSettings,
   BatchProgressEvent,
   FilterKind,
+  TopicKind,
   WorkspaceStats,
 } from "../lib/types";
 
 interface BatchTranslateModalProps {
   open: boolean;
   currentFilter: FilterKind;
+  activeTopic: TopicKind;
   stats: WorkspaceStats | null;
   ai: AiSettings | undefined;
   onClose: () => void;
@@ -38,6 +42,13 @@ interface LogLine {
   text: string;
 }
 
+interface WorkerSlotState {
+  profile: string;
+  state: string;
+  lastKeyId: number | null;
+  count: number;
+}
+
 const FILTER_LABELS: Record<FilterKind, string> = {
   all: "Tất cả chuỗi",
   untranslated: "Chưa dịch / Còn EN",
@@ -48,9 +59,76 @@ const FILTER_LABELS: Record<FilterKind, string> = {
   bookmarked: "Đã đánh dấu",
 };
 
+const TOPIC_LABELS: Record<TopicKind, string> = {
+  all: "Tất cả chủ đề",
+  transfer: "Chuyển nhượng & HĐ",
+  media: "Họp báo & Truyền thông",
+  match: "Trận đấu & Chiến thuật",
+  squad: "Cầu thủ & Đào tạo trẻ",
+  ui: "Giao diện & Menu",
+  club: "CLB & Giải đấu",
+  other: "Khác",
+};
+
+function formatWorkerState(state: string): {
+  label: string;
+  dotCls: string;
+  badgeCls: string;
+} {
+  const s = state.toLowerCase();
+  if (s === "working" || s === "running" || s === "translating" || s === "active") {
+    return {
+      label: "Đang dịch",
+      dotCls: "bg-emerald-400 animate-pulse",
+      badgeCls: "bg-emerald-500/18 text-emerald-300",
+    };
+  }
+  if (s === "rotating" || s === "rotated" || s === "cooldown" || s === "retry" || s === "waiting") {
+    return {
+      label: s === "cooldown" ? "Nghỉ 429" : "Tự xoay acc",
+      dotCls: "bg-amber-400 animate-pulse",
+      badgeCls: "bg-amber-500/18 text-amber-300",
+    };
+  }
+  if (s === "error" || s === "failed") {
+    return {
+      label: "Có lỗi",
+      dotCls: "bg-rose-400",
+      badgeCls: "bg-rose-500/18 text-rose-300",
+    };
+  }
+  if (s === "done" || s === "finished" || s === "completed") {
+    return {
+      label: "Hoàn tất",
+      dotCls: "bg-sky-400",
+      badgeCls: "bg-sky-500/18 text-sky-300",
+    };
+  }
+  if (s === "cancelled" || s === "stopped") {
+    return {
+      label: "Đã dừng",
+      dotCls: "bg-amber-400",
+      badgeCls: "bg-amber-500/16 text-amber-300",
+    };
+  }
+  if (s === "idle") {
+    return {
+      label: "Sẵn sàng",
+      dotCls: "bg-slate-400",
+      badgeCls: "bg-slate-500/18 text-slate-300",
+    };
+  }
+  return {
+    label: state || "Đang chạy",
+    dotCls: "bg-emerald-400",
+    badgeCls: "bg-emerald-500/16 text-emerald-300",
+  };
+}
+
 export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
   open,
   currentFilter,
+  activeTopic,
   stats,
   ai,
   onClose,
@@ -59,12 +137,15 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
   onNotify,
 }) => {
   const [targetFilter, setTargetFilter] = useState<FilterKind>("untranslated");
+  const [targetTopic, setTargetTopic] = useState<TopicKind>("all");
   const [limit, setLimit] = useState<number>(25);
   const [chunkSize, setChunkSize] = useState<number>(8);
+  const [concurrency, setConcurrency] = useState<number>(1);
   const [running, setRunning] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [progress, setProgress] = useState<BatchProgressEvent | null>(null);
   const [logs, setLogs] = useState<LogLine[]>([]);
+  const [workers, setWorkers] = useState<Record<number, WorkerSlotState>>({});
   const wasOpenRef = useRef(false);
 
   useEffect(() => {
@@ -74,14 +155,18 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
     }
     if (!wasOpenRef.current) {
       wasOpenRef.current = true;
+      const enabledCount = (ai?.profiles ?? []).filter((p) => p.enabled).length;
       setTargetFilter(
         currentFilter === "bookmarked" ? "bookmarked" : "untranslated"
       );
+      setTargetTopic(activeTopic);
+      setConcurrency(Math.min(Math.max(1, enabledCount), 3));
       setProgress(null);
       setLogs([]);
+      setWorkers({});
       setStopping(false);
     }
-  }, [open, currentFilter]);
+  }, [open, currentFilter, activeTopic, ai?.profiles]);
 
   useEffect(() => {
     if (!open) return;
@@ -91,26 +176,79 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
       (ev) => {
         const p = ev.payload;
         setProgress(p);
+
+        if (typeof p.worker_id === "number" && p.worker_id > 0) {
+          const wid = p.worker_id;
+          setWorkers((prev) => {
+            const cur = prev[wid];
+            const didSucceed = !p.last_error && p.last_key_id !== null && !!p.last_vi;
+            const nextState =
+              p.worker_state ??
+              (p.finished
+                ? p.cancelled
+                  ? "cancelled"
+                  : "done"
+                : p.last_error
+                ? "error"
+                : p.rotated_note
+                ? "rotated"
+                : "working");
+            return {
+              ...prev,
+              [wid]: {
+                profile:
+                  p.worker_profile ||
+                  p.active_profile ||
+                  cur?.profile ||
+                  "Đang phân bổ...",
+                state: nextState,
+                lastKeyId: p.last_key_id ?? cur?.lastKeyId ?? null,
+                count: (cur?.count ?? 0) + (didSucceed ? 1 : 0),
+              },
+            };
+          });
+        } else if (p.finished) {
+          setWorkers((prev) => {
+            const keys = Object.keys(prev);
+            if (keys.length === 0) return prev;
+            const next: Record<number, WorkerSlotState> = {};
+            for (const k of keys) {
+              const id = Number(k);
+              next[id] = {
+                ...prev[id],
+                state: p.cancelled ? "cancelled" : "done",
+              };
+            }
+            return next;
+          });
+        }
+
+        const workerTag =
+          typeof p.worker_id === "number" && p.worker_id > 0
+            ? `W${p.worker_id} · `
+            : "";
+        const profileName = p.worker_profile || p.active_profile;
+
         setLogs((prev) => {
           const next = [...prev];
           if (p.rotated_note) {
             next.push({
               id: ++logSeq,
               kind: "rotate",
-              text: `${p.rotated_note} → ${p.active_profile}`,
+              text: `${workerTag}${p.rotated_note} → ${profileName}`,
             });
           }
           if (p.last_error) {
             next.push({
               id: ++logSeq,
               kind: "err",
-              text: `#${p.last_key_id ?? "?"}: ${p.last_error}`,
+              text: `${workerTag}#${p.last_key_id ?? "?"}: ${p.last_error}`,
             });
           } else if (p.last_key_id !== null && p.last_vi) {
             next.push({
               id: ++logSeq,
               kind: "ok",
-              text: `[${p.active_profile}] #${p.last_key_id}: ${p.last_vi}`,
+              text: `[${workerTag}${profileName}] #${p.last_key_id}: ${p.last_vi}`,
             });
           }
           return next.slice(-40);
@@ -141,8 +279,15 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
     setStopping(false);
     setProgress(null);
     setLogs([]);
+    setWorkers({});
     try {
-      const res = await api.runBatchTranslate(targetFilter, limit, chunkSize);
+      const res = await api.runBatchTranslate(
+        targetFilter,
+        limit,
+        chunkSize,
+        concurrency,
+        targetTopic
+      );
       await onCompleted(res.affected, res.stats);
     } catch (err) {
       onNotify(String(err), "error");
@@ -151,6 +296,17 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
       setStopping(false);
     }
   };
+
+  const activeTopicCount =
+    activeTopic !== "all" && stats?.topic_counts
+      ? stats.topic_counts[activeTopic]
+      : undefined;
+
+  const workerEntries = Object.entries(workers)
+    .map(([id, w]) => ({ id: Number(id), ...w }))
+    .sort((a, b) => a.id - b.id);
+  const hasZeroWorkerId = workerEntries.some((w) => w.id === 0);
+  const showWorkerGrid = concurrency > 1 || workerEntries.length > 0;
 
   const handleStop = async () => {
     setStopping(true);
@@ -298,6 +454,45 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
               </div>
             </div>
 
+            {/* Topic Scope when a game topic is active */}
+            {activeTopic !== "all" && (
+              <div className="sm:col-span-2">
+                <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+                  <Tag className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Phạm vi chủ đề Game</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    disabled={running}
+                    onClick={() => setTargetTopic(activeTopic)}
+                    className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+                      targetTopic === activeTopic
+                        ? "bg-sky-500/20 text-sky-300 shadow-[0_0_0_2px_rgba(56,189,248,0.35)]"
+                        : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    <span>Chỉ chủ đề: {TOPIC_LABELS[activeTopic]}</span>
+                    {activeTopicCount !== undefined && (
+                      <span className="tabular-nums rounded-md bg-black/25 px-1.5 py-0.5 text-[10px]">
+                        {activeTopicCount.toLocaleString("vi-VN")}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    disabled={running}
+                    onClick={() => setTargetTopic("all")}
+                    className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+                      targetTopic === "all"
+                        ? "bg-emerald-500/20 text-emerald-300 shadow-[0_0_0_2px_rgba(16,185,129,0.35)]"
+                        : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    <span>Tất cả chủ đề</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Count Limit */}
             <div>
               <div className="mb-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
@@ -355,6 +550,39 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
                 ))}
               </div>
             </div>
+
+            {/* Parallel Workers Selector */}
+            <div className="sm:col-span-2">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+                  <Cpu className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>Luồng song song (Workers)</span>
+                </span>
+                <span className="text-[10.5px] text-[var(--text-muted)]">
+                  {concurrency > 1
+                    ? enabledProfiles.length >= concurrency
+                      ? `Chạy đồng thời ${concurrency} tài khoản AI để tăng tốc x${concurrency}`
+                      : `Đang bật ${enabledProfiles.length} acc — thêm acc để tối đa tốc độ đa luồng`
+                    : "Chạy tuần tự 1 luồng ổn định"}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[1, 2, 3, 4].map((w) => (
+                  <button
+                    key={w}
+                    disabled={running}
+                    onClick={() => setConcurrency(w)}
+                    className={`tabular-nums rounded-xl px-3 py-1.5 text-[11.5px] font-semibold transition disabled:opacity-50 ${
+                      concurrency === w
+                        ? "bg-emerald-500/22 text-emerald-300 shadow-[0_0_0_2px_rgba(16,185,129,0.3)]"
+                        : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {w} luồng
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Live Progress & Stream Output */}
@@ -404,6 +632,81 @@ export const BatchTranslateModal: React.FC<BatchTranslateModalProps> = ({
                   style={{ width: `${pct}%` }}
                 />
               </div>
+
+              {/* Live Multi-Worker Grid */}
+              {showWorkerGrid && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {workerEntries.length > 0
+                    ? workerEntries.map((w) => {
+                        const displayNum = hasZeroWorkerId ? w.id + 1 : w.id;
+                        const st = formatWorkerState(w.state);
+                        return (
+                          <div
+                            key={w.id}
+                            className="animate-fade-slide flex items-center justify-between gap-2.5 rounded-xl bg-[var(--bg-input)]/85 px-3 py-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`h-2 w-2 shrink-0 rounded-full ${st.dotCls}`}
+                                />
+                                <span className="text-[11px] font-bold text-[var(--text-primary)]">
+                                  Luồng #{displayNum}
+                                </span>
+                                <span
+                                  className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-semibold ${st.badgeCls}`}
+                                >
+                                  {st.label}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 truncate text-[11px] text-[var(--text-secondary)]">
+                                {w.profile}
+                              </div>
+                            </div>
+                            <div className="shrink-0 text-right tabular-nums">
+                              <div className="text-[11.5px] font-bold text-emerald-300">
+                                {w.count} lượt
+                              </div>
+                              {w.lastKeyId !== null && (
+                                <div className="font-mono text-[9.5px] text-[var(--text-muted)]">
+                                  #{w.lastKeyId}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    : Array.from({ length: concurrency }, (_, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between gap-2.5 rounded-xl bg-[var(--bg-input)]/75 px-3 py-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`h-2 w-2 shrink-0 rounded-full ${
+                                  running
+                                    ? "animate-pulse bg-emerald-400"
+                                    : "bg-slate-500"
+                                }`}
+                              />
+                              <span className="text-[11px] font-bold text-[var(--text-primary)]">
+                                Luồng #{idx + 1}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+                              {running
+                                ? enabledProfiles[idx]?.name ?? "Đang nhận lô..."
+                                : "Chờ bắt đầu"}
+                            </div>
+                          </div>
+                          <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
+                            0 lượt
+                          </span>
+                        </div>
+                      ))}
+                </div>
+              )}
 
               {logs.length > 0 && (
                 <div className="studio-scroll max-h-44 space-y-1 overflow-y-auto rounded-xl bg-[var(--bg-input)] p-2.5 font-mono text-[11px]">

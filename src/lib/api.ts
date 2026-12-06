@@ -5,18 +5,25 @@ import type {
   AiSettings,
   AiTranslateResultDto,
   AppConfig,
+  BackupDiffDto,
+  BackupEntryDto,
   BatchActionResultDto,
   CliToolStatus,
+  ConsistencyGroupDto,
   DetectedPaths,
   EntryDetailDto,
   FilterKind,
   GlossaryTerm,
+  PatchAnalysisDto,
+  PolishResultDto,
   ProfileStatusDto,
   QueryParams,
   QueryResultDto,
   ReplacePreviewDto,
   SaveResultDto,
   TmMatchDto,
+  TokenRepairProposalDto,
+  TopicKind,
   UndoRedoResultDto,
   UpdateResultDto,
   WorkspaceStats,
@@ -107,8 +114,61 @@ export const api = {
   aiTranslateEntry: (index: number) =>
     invoke<AiTranslateResultDto>("ai_translate_entry", { index }),
   cancelBatchTranslate: () => invoke<void>("cancel_batch_translate"),
-  runBatchTranslate: (filter: FilterKind, limit: number, chunkSize: number) =>
-    invoke<BatchActionResultDto>("run_batch_translate", { filter, limit, chunkSize }),
+  runBatchTranslate: (
+    filter: FilterKind,
+    limit: number,
+    chunkSize: number,
+    concurrency = 1,
+    topic: TopicKind = "all"
+  ) =>
+    invoke<BatchActionResultDto>("run_batch_translate", {
+      filter,
+      limit,
+      chunkSize,
+      concurrency,
+      topic,
+    }),
+  aiPolishEntry: (index: number) =>
+    invoke<PolishResultDto>("ai_polish_entry", { index }),
+  aiRepairBrokenTokens: (limit: number) =>
+    invoke<TokenRepairProposalDto[]>("ai_repair_broken_tokens", { limit }),
+  cancelTokenRepair: () => invoke<void>("cancel_token_repair"),
+  applyTokenRepairs: (updates: [number, string][]) =>
+    invoke<BatchActionResultDto>("apply_token_repairs", { updates }),
+  analyzeFmPatch: (newEnPath: string, communityPath?: string | null) =>
+    invoke<PatchAnalysisDto>("analyze_fm_patch", {
+      newEnPath,
+      communityPath: communityPath ?? null,
+    }),
+  applyFmPatch: (params: {
+    newEnPath: string;
+    communityPath: string | null;
+    addNewKeys: boolean;
+    autoMergeSafe: boolean;
+    conflictChoices: [number, string][];
+    bookmarkChangedEn: boolean;
+  }) => invoke<BatchActionResultDto>("apply_fm_patch", params),
+  scanConsistency: (maxGroups = 80) =>
+    invoke<ConsistencyGroupDto[]>("scan_consistency", { maxGroups }),
+  unifyConsistencyGroup: (
+    english: string,
+    targetVi: string,
+    source: string,
+    fromVariants: string[]
+  ) =>
+    invoke<BatchActionResultDto>("unify_consistency_group", {
+      english,
+      targetVi,
+      source,
+      fromVariants,
+    }),
+  listBackups: () => invoke<BackupEntryDto[]>("list_backups"),
+  diffBackup: (backupPath: string) =>
+    invoke<BackupDiffDto>("diff_backup", { backupPath }),
+  restoreBackup: (backupPath: string) =>
+    invoke<BatchActionResultDto>("restore_backup", { backupPath }),
+  deleteBackup: (backupPath: string) =>
+    invoke<void>("delete_backup", { backupPath }),
 
   // Native File Dialogs
   pickLtcFile: async () => {
@@ -154,6 +214,18 @@ export const api = {
       title: "Nhập bản dịch từ .ltf, .zip hoặc JSON Patch",
       filters: [
         { name: "FM Translation / Patch", extensions: ["json", "ltf", "ltf1", "zip"] },
+      ],
+    });
+    return typeof res === "string" ? res : null;
+  },
+  pickCommunityLtcOrLtf: async () => {
+    const res = await open({
+      title: "Chọn bản Việt hóa cộng đồng (.ltc, .ltf, .zip, .json)",
+      filters: [
+        {
+          name: "FM Translation / Community",
+          extensions: ["ltc", "ltf", "ltf1", "zip", "json"],
+        },
       ],
     });
     return typeof res === "string" ? res : null;

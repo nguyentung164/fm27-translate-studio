@@ -1,11 +1,20 @@
+mod backup;
+mod consistency;
 mod glossary;
 mod ltc;
 mod ltf;
+mod patch_merger;
 mod qa;
 mod store;
 mod translate;
 
+use crate::backup::{
+    collect_backup_restore_updates, delete_backup_file, diff_backup_against_entries,
+    list_backups_for_ltc, BackupDiffDto, BackupEntryDto,
+};
+use crate::consistency::{scan_consistency as scan_consistency_groups, ConsistencyGroupDto};
 use crate::glossary::GlossaryTerm;
+use crate::patch_merger::{analyze_patch, build_patch_apply_plan, PatchAnalysisDto};
 use crate::qa::{render_live_preview, upgrade_legacy_male_tags};
 use crate::store::{
     detect_fm27_paths, save_app_config, AppConfig, AppState, DetectedPaths, EntryDetailDto,
@@ -14,15 +23,23 @@ use crate::store::{
 use crate::translate::{
     clear_profile_cooldown, create_isolated_profile_dir, detect_subscription_clis,
     get_profiles_status, launch_cli_login_terminal, launch_install_cli_terminal,
-    translate_chunk_with_pool, translate_with_pool, translate_with_single_profile, AiProfile,
-    AiSettings, AiTranslateResultDto, CliToolStatus, ProfileStatusDto,
+    pick_worker_profile_ids, polish_entry_with_pool, repair_broken_tokens_with_pool,
+    translate_chunk_for_worker, translate_with_pool_glossary, translate_with_single_profile,
+    AiProfile, AiSettings, AiTranslateResultDto, CliToolStatus, PolishResultDto, ProfileStatusDto,
 };
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::collections::{HashMap, VecDeque};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, State};
 
 fn batch_cancel_flag() -> &'static AtomicBool {
+    static FLAG: OnceLock<AtomicBool> = OnceLock::new();
+    FLAG.get_or_init(|| AtomicBool::new(false))
+}
+
+fn token_repair_cancel_flag() -> &'static AtomicBool {
     static FLAG: OnceLock<AtomicBool> = OnceLock::new();
     FLAG.get_or_init(|| AtomicBool::new(false))
 }
@@ -67,6 +84,34 @@ struct BatchProgressEvent {
     last_error: Option<String>,
     finished: bool,
     cancelled: bool,
+    worker_id: usize,
+    worker_profile: String,
+    worker_state: String, // "translating" | "rotated" | "done" | "error"
+}
+
+#[derive(Clone, Serialize)]
+struct TokenRepairProposalDto {
+    index: usize,
+    key_id: u32,
+    english: String,
+    before_vi: String,
+    after_vi: String,
+    qa_passed: bool,
+    missing_before: Vec<String>,
+    extra_before: Vec<String>,
+    profile_name: String,
+    error: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct TokenRepairProgressEvent {
+    done: usize,
+    total: usize,
+    fixed: usize,
+    failed: usize,
+    key_id: Option<u32>,
+    profile_name: String,
+    finished: bool,
 }
 
 #[tauri::command]
@@ -404,7 +449,7 @@ async fn ai_translate_entry(
     index: usize,
     state: State<'_, AppState>,
 ) -> Result<AiTranslateResultDto, String> {
-    let (english, context, ai) = {
+    let (english, context, ai, glossary) = {
         let ws = state.0.read().unwrap();
         let e = ws
             .entries
@@ -415,9 +460,14 @@ async fn ai_translate_entry(
         } else {
             e.vietnamese.clone()
         };
-        (src, e.comment.clone(), ws.config.ai.clone())
+        (
+            src,
+            e.comment.clone(),
+            ws.config.ai.clone(),
+            ws.config.glossary.clone(),
+        )
     };
-    translate_with_pool(&english, &context, &ai).await
+    translate_with_pool_glossary(&english, &context, &ai, &glossary).await
 }
 
 #[tauri::command]
@@ -431,13 +481,19 @@ async fn run_batch_translate(
     filter: String,
     limit: usize,
     chunk_size: usize,
+    concurrency: Option<usize>,
+    topic: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<BatchActionResultDto, String> {
     batch_cancel_flag().store(false, Ordering::SeqCst);
 
-    let (targets, ai) = {
+    let (targets, ai, glossary) = {
         let ws = state.0.read().unwrap();
-        (ws.collect_batch_targets(&filter, limit), ws.config.ai.clone())
+        (
+            ws.collect_batch_targets(&filter, topic.as_deref().unwrap_or("all"), limit),
+            ws.config.ai.clone(),
+            ws.config.glossary.clone(),
+        )
     };
 
     let total = targets.len();
@@ -447,81 +503,183 @@ async fn run_batch_translate(
     }
 
     let eff_chunk = chunk_size.clamp(1, 15);
-    let mut done = 0usize;
-    let mut succeeded = 0usize;
-    let mut failed = 0usize;
-    let mut collected_updates: Vec<(usize, String)> = Vec::with_capacity(total);
-    let mut cancelled = false;
+    let chunks: VecDeque<Vec<(usize, u32, String, String)>> =
+        targets.chunks(eff_chunk).map(|c| c.to_vec()).collect();
+    let eff_workers = concurrency.unwrap_or(1).clamp(1, 6).min(chunks.len().max(1));
+    let worker_profile_ids = pick_worker_profile_ids(&ai, eff_workers);
 
-    let key_lookup: std::collections::HashMap<usize, u32> =
-        targets.iter().map(|(idx, kid, _, _)| (*idx, *kid)).collect();
-
-    for chunk in targets.chunks(eff_chunk) {
-        if batch_cancel_flag().load(Ordering::SeqCst) {
-            cancelled = true;
-            break;
-        }
-
-        let payload: Vec<(usize, String, String)> = chunk
+    let key_lookup: Arc<HashMap<usize, u32>> = Arc::new(
+        targets
             .iter()
-            .map(|(idx, _, src, ctx)| (*idx, src.clone(), ctx.clone()))
-            .collect();
+            .map(|(idx, kid, _, _)| (*idx, *kid))
+            .collect(),
+    );
+    let queue: Arc<Mutex<VecDeque<Vec<(usize, u32, String, String)>>>> =
+        Arc::new(Mutex::new(chunks));
+    let collected_updates: Arc<Mutex<Vec<(usize, String)>>> =
+        Arc::new(Mutex::new(Vec::with_capacity(total)));
+    let done_counter = Arc::new(AtomicUsize::new(0));
+    let succeeded_counter = Arc::new(AtomicUsize::new(0));
+    let failed_counter = Arc::new(AtomicUsize::new(0));
+    let ai_arc = Arc::new(ai);
+    let glossary_arc = Arc::new(glossary);
 
-        match translate_chunk_with_pool(&payload, &ai).await {
-            Ok((translated_pairs, _pid, pname, rotated_from)) => {
-                let mut last_kid = None;
-                let mut last_vi = None;
-                for (idx, vi) in translated_pairs {
-                    last_kid = key_lookup.get(&idx).copied();
-                    last_vi = Some(vi.clone());
-                    collected_updates.push((idx, vi));
-                    succeeded += 1;
+    let mut handles = Vec::with_capacity(eff_workers);
+    for w_idx in 0..eff_workers {
+        let worker_id = w_idx + 1;
+        let preferred_id = worker_profile_ids.get(w_idx).cloned();
+        let queue_c = Arc::clone(&queue);
+        let updates_c = Arc::clone(&collected_updates);
+        let key_lookup_c = Arc::clone(&key_lookup);
+        let done_c = Arc::clone(&done_counter);
+        let succ_c = Arc::clone(&succeeded_counter);
+        let fail_c = Arc::clone(&failed_counter);
+        let ai_c = Arc::clone(&ai_arc);
+        let glossary_c = Arc::clone(&glossary_arc);
+        let app_c = app.clone();
+
+        let handle = tokio::spawn(async move {
+            let initial_profile_name = preferred_id
+                .as_deref()
+                .and_then(|pid| ai_c.profiles.iter().find(|p| p.id == pid))
+                .or_else(|| ai_c.active_profile())
+                .map(|p| p.name.clone())
+                .unwrap_or_default();
+
+            loop {
+                if batch_cancel_flag().load(Ordering::SeqCst) {
+                    break;
                 }
-                done += chunk.len();
-                let _ = app.emit(
+                let chunk = {
+                    let mut q = queue_c.lock().unwrap();
+                    q.pop_front()
+                };
+                let Some(chunk) = chunk else {
+                    break;
+                };
+
+                let _ = app_c.emit(
                     "batch-translate-progress",
                     BatchProgressEvent {
-                        done,
+                        done: done_c.load(Ordering::SeqCst),
                         total,
-                        succeeded,
-                        failed,
-                        active_profile: pname,
-                        rotated_note: rotated_from.map(|from| format!("Tự chuyển từ {from}")),
-                        last_key_id: last_kid,
-                        last_vi,
+                        succeeded: succ_c.load(Ordering::SeqCst),
+                        failed: fail_c.load(Ordering::SeqCst),
+                        active_profile: initial_profile_name.clone(),
+                        rotated_note: None,
+                        last_key_id: None,
+                        last_vi: None,
                         last_error: None,
                         finished: false,
                         cancelled: false,
+                        worker_id,
+                        worker_profile: initial_profile_name.clone(),
+                        worker_state: "translating".to_string(),
                     },
                 );
+
+                let payload: Vec<(usize, String, String)> = chunk
+                    .iter()
+                    .map(|(idx, _, src, ctx)| (*idx, src.clone(), ctx.clone()))
+                    .collect();
+
+                match translate_chunk_for_worker(
+                    &payload,
+                    &ai_c,
+                    &glossary_c,
+                    preferred_id.as_deref(),
+                )
+                .await
+                {
+                    Ok((translated_pairs, _pid, pname, rotated_from)) => {
+                        let mut last_kid = None;
+                        let mut last_vi = None;
+                        let pair_count = translated_pairs.len();
+                        {
+                            let mut out = updates_c.lock().unwrap();
+                            for (idx, vi) in translated_pairs {
+                                last_kid = key_lookup_c.get(&idx).copied();
+                                last_vi = Some(vi.clone());
+                                out.push((idx, vi));
+                            }
+                        }
+                        let cur_succ = succ_c.fetch_add(pair_count, Ordering::SeqCst) + pair_count;
+                        let cur_done =
+                            done_c.fetch_add(chunk.len(), Ordering::SeqCst) + chunk.len();
+                        let cur_fail = fail_c.load(Ordering::SeqCst);
+                        let worker_state = if rotated_from.is_some() {
+                            "rotated"
+                        } else {
+                            "done"
+                        };
+                        let _ = app_c.emit(
+                            "batch-translate-progress",
+                            BatchProgressEvent {
+                                done: cur_done,
+                                total,
+                                succeeded: cur_succ,
+                                failed: cur_fail,
+                                active_profile: pname.clone(),
+                                rotated_note: rotated_from
+                                    .map(|from| format!("Tự chuyển từ {from}")),
+                                last_key_id: last_kid,
+                                last_vi,
+                                last_error: None,
+                                finished: false,
+                                cancelled: false,
+                                worker_id,
+                                worker_profile: pname,
+                                worker_state: worker_state.to_string(),
+                            },
+                        );
+                    }
+                    Err(err) => {
+                        let cur_fail =
+                            fail_c.fetch_add(chunk.len(), Ordering::SeqCst) + chunk.len();
+                        let cur_done =
+                            done_c.fetch_add(chunk.len(), Ordering::SeqCst) + chunk.len();
+                        let cur_succ = succ_c.load(Ordering::SeqCst);
+                        let _ = app_c.emit(
+                            "batch-translate-progress",
+                            BatchProgressEvent {
+                                done: cur_done,
+                                total,
+                                succeeded: cur_succ,
+                                failed: cur_fail,
+                                active_profile: String::new(),
+                                rotated_note: None,
+                                last_key_id: chunk.first().map(|c| c.1),
+                                last_vi: None,
+                                last_error: Some(err),
+                                finished: false,
+                                cancelled: false,
+                                worker_id,
+                                worker_profile: initial_profile_name.clone(),
+                                worker_state: "error".to_string(),
+                            },
+                        );
+                    }
+                }
             }
-            Err(err) => {
-                failed += chunk.len();
-                done += chunk.len();
-                let _ = app.emit(
-                    "batch-translate-progress",
-                    BatchProgressEvent {
-                        done,
-                        total,
-                        succeeded,
-                        failed,
-                        active_profile: String::new(),
-                        rotated_note: None,
-                        last_key_id: chunk.first().map(|c| c.1),
-                        last_vi: None,
-                        last_error: Some(err),
-                        finished: false,
-                        cancelled: false,
-                    },
-                );
-            }
-        }
+        });
+        handles.push(handle);
     }
+
+    for handle in handles {
+        let _ = handle.await;
+    }
+
+    let cancelled = batch_cancel_flag().load(Ordering::SeqCst);
+    let done = done_counter.load(Ordering::SeqCst);
+    let succeeded = succeeded_counter.load(Ordering::SeqCst);
+    let failed = failed_counter.load(Ordering::SeqCst);
+    let mut final_updates = std::mem::take(&mut *collected_updates.lock().unwrap());
+    final_updates.sort_by_key(|(idx, _)| *idx);
 
     let (affected, stats) = {
         let mut ws = state.0.write().unwrap();
         let aff = ws.apply_batch_translations(
-            collected_updates,
+            final_updates,
             format!("Dịch hàng loạt AI ({succeeded} dòng)"),
         );
         let st = ws.stats();
@@ -542,10 +700,308 @@ async fn run_batch_translate(
             last_error: None,
             finished: true,
             cancelled,
+            worker_id: 0,
+            worker_profile: String::new(),
+            worker_state: "done".to_string(),
         },
     );
 
     Ok(BatchActionResultDto { affected, stats })
+}
+
+#[tauri::command]
+async fn ai_polish_entry(
+    index: usize,
+    state: State<'_, AppState>,
+) -> Result<PolishResultDto, String> {
+    let (english, current_vi, context, ai, glossary) = {
+        let ws = state.0.read().unwrap();
+        let e = ws
+            .entries
+            .get(index)
+            .ok_or_else(|| format!("Không tìm thấy dòng #{index}."))?;
+        (
+            e.english.clone(),
+            e.vietnamese.clone(),
+            e.comment.clone(),
+            ws.config.ai.clone(),
+            ws.config.glossary.clone(),
+        )
+    };
+    polish_entry_with_pool(&english, &current_vi, &context, &ai, &glossary).await
+}
+
+#[tauri::command]
+fn cancel_token_repair() {
+    token_repair_cancel_flag().store(true, Ordering::SeqCst);
+}
+
+#[tauri::command]
+async fn ai_repair_broken_tokens(
+    app: AppHandle,
+    limit: usize,
+    state: State<'_, AppState>,
+) -> Result<Vec<TokenRepairProposalDto>, String> {
+    token_repair_cancel_flag().store(false, Ordering::SeqCst);
+
+    let (targets, ai, glossary) = {
+        let ws = state.0.read().unwrap();
+        (
+            ws.collect_broken_token_targets(limit),
+            ws.config.ai.clone(),
+            ws.config.glossary.clone(),
+        )
+    };
+
+    let total = targets.len();
+    if total == 0 {
+        let _ = app.emit(
+            "token-repair-progress",
+            TokenRepairProgressEvent {
+                done: 0,
+                total: 0,
+                fixed: 0,
+                failed: 0,
+                key_id: None,
+                profile_name: String::new(),
+                finished: true,
+            },
+        );
+        return Ok(Vec::new());
+    }
+
+    let mut done = 0usize;
+    let mut fixed = 0usize;
+    let mut failed = 0usize;
+    let mut proposals = Vec::with_capacity(total);
+
+    for (index, key_id, english, before_vi, comment, qa) in targets {
+        if token_repair_cancel_flag().load(Ordering::SeqCst) {
+            break;
+        }
+
+        match repair_broken_tokens_with_pool(
+            &english,
+            &before_vi,
+            &comment,
+            &qa.missing_tokens,
+            &qa.extra_tokens,
+            &qa.syntax_errors,
+            &ai,
+            &glossary,
+        )
+        .await
+        {
+            Ok(outcome) => {
+                done += 1;
+                if outcome.qa_passed {
+                    fixed += 1;
+                } else {
+                    failed += 1;
+                }
+                let pname = outcome.profile_name.clone();
+                proposals.push(TokenRepairProposalDto {
+                    index,
+                    key_id,
+                    english,
+                    before_vi,
+                    after_vi: outcome.repaired_vi,
+                    qa_passed: outcome.qa_passed,
+                    missing_before: qa.missing_tokens,
+                    extra_before: qa.extra_tokens,
+                    profile_name: outcome.profile_name,
+                    error: None,
+                });
+                let _ = app.emit(
+                    "token-repair-progress",
+                    TokenRepairProgressEvent {
+                        done,
+                        total,
+                        fixed,
+                        failed,
+                        key_id: Some(key_id),
+                        profile_name: pname,
+                        finished: false,
+                    },
+                );
+            }
+            Err(err) => {
+                done += 1;
+                failed += 1;
+                proposals.push(TokenRepairProposalDto {
+                    index,
+                    key_id,
+                    english,
+                    before_vi: before_vi.clone(),
+                    after_vi: before_vi,
+                    qa_passed: false,
+                    missing_before: qa.missing_tokens,
+                    extra_before: qa.extra_tokens,
+                    profile_name: String::new(),
+                    error: Some(err),
+                });
+                let _ = app.emit(
+                    "token-repair-progress",
+                    TokenRepairProgressEvent {
+                        done,
+                        total,
+                        fixed,
+                        failed,
+                        key_id: Some(key_id),
+                        profile_name: String::new(),
+                        finished: false,
+                    },
+                );
+            }
+        }
+    }
+
+    let _ = app.emit(
+        "token-repair-progress",
+        TokenRepairProgressEvent {
+            done,
+            total,
+            fixed,
+            failed,
+            key_id: None,
+            profile_name: String::new(),
+            finished: true,
+        },
+    );
+
+    Ok(proposals)
+}
+
+#[tauri::command]
+fn apply_token_repairs(
+    updates: Vec<(usize, String)>,
+    state: State<'_, AppState>,
+) -> BatchActionResultDto {
+    let mut ws = state.0.write().unwrap();
+    let count_hint = updates.len();
+    let affected = ws.apply_batch_translations(
+        updates,
+        format!("AI vá lỗi thẻ biến ({count_hint} dòng)"),
+    );
+    let stats = ws.stats();
+    BatchActionResultDto { affected, stats }
+}
+
+#[tauri::command]
+fn analyze_fm_patch(
+    new_en_path: String,
+    community_path: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<PatchAnalysisDto, String> {
+    let ws = state.0.read().unwrap();
+    if !ws.loaded {
+        return Err("Chưa mở file .ltc nào để so sánh bản cập nhật.".into());
+    }
+    analyze_patch(
+        &ws.entries,
+        &ws.key_to_index,
+        &new_en_path,
+        community_path.as_deref(),
+    )
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn apply_fm_patch(
+    new_en_path: String,
+    community_path: Option<String>,
+    add_new_keys: bool,
+    auto_merge_safe: bool,
+    conflict_choices: Vec<(u32, String)>,
+    bookmark_changed_en: bool,
+    state: State<'_, AppState>,
+) -> Result<BatchActionResultDto, String> {
+    let mut ws = state.0.write().unwrap();
+    if !ws.loaded {
+        return Err("Chưa mở file .ltc nào để áp dụng bản cập nhật.".into());
+    }
+    let plan = build_patch_apply_plan(
+        &ws.entries,
+        &ws.key_to_index,
+        &new_en_path,
+        community_path.as_deref(),
+        add_new_keys,
+        auto_merge_safe,
+        &conflict_choices,
+        bookmark_changed_en,
+    )?;
+    let affected = ws.apply_patch_plan(plan, &new_en_path);
+    let stats = ws.stats();
+    Ok(BatchActionResultDto { affected, stats })
+}
+
+#[tauri::command]
+fn scan_consistency(
+    max_groups: Option<usize>,
+    state: State<'_, AppState>,
+) -> Vec<ConsistencyGroupDto> {
+    let ws = state.0.read().unwrap();
+    scan_consistency_groups(&ws.entries, &ws.config.glossary, max_groups.unwrap_or(80))
+}
+
+#[tauri::command]
+fn unify_consistency_group(
+    english: String,
+    target_vi: String,
+    source: String,
+    from_variants: Vec<String>,
+    state: State<'_, AppState>,
+) -> BatchActionResultDto {
+    let mut ws = state.0.write().unwrap();
+    let affected = ws.apply_consistency_unify(&english, &target_vi, &source, &from_variants);
+    let stats = ws.stats();
+    BatchActionResultDto { affected, stats }
+}
+
+#[tauri::command]
+fn list_backups(state: State<'_, AppState>) -> Result<Vec<BackupEntryDto>, String> {
+    let ws = state.0.read().unwrap();
+    list_backups_for_ltc(&ws.ltc_path)
+}
+
+#[tauri::command]
+fn diff_backup(
+    backup_path: String,
+    state: State<'_, AppState>,
+) -> Result<BackupDiffDto, String> {
+    let ws = state.0.read().unwrap();
+    diff_backup_against_entries(&ws.ltc_path, &backup_path, &ws.entries, &ws.key_to_index)
+}
+
+#[tauri::command]
+fn restore_backup(
+    backup_path: String,
+    state: State<'_, AppState>,
+) -> Result<BatchActionResultDto, String> {
+    let mut ws = state.0.write().unwrap();
+    let updates = collect_backup_restore_updates(
+        &ws.ltc_path,
+        &backup_path,
+        &ws.entries,
+        &ws.key_to_index,
+    )?;
+    let file_name = Path::new(&backup_path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(&backup_path)
+        .to_string();
+    let affected = ws.apply_batch_translations(
+        updates,
+        format!("Khôi phục bản sao lưu {file_name}"),
+    );
+    let stats = ws.stats();
+    Ok(BatchActionResultDto { affected, stats })
+}
+
+#[tauri::command]
+fn delete_backup(backup_path: String, state: State<'_, AppState>) -> Result<(), String> {
+    let ws = state.0.read().unwrap();
+    delete_backup_file(&ws.ltc_path, &backup_path)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -590,6 +1046,18 @@ pub fn run() {
             ai_translate_entry,
             cancel_batch_translate,
             run_batch_translate,
+            ai_polish_entry,
+            cancel_token_repair,
+            ai_repair_broken_tokens,
+            apply_token_repairs,
+            analyze_fm_patch,
+            apply_fm_patch,
+            scan_consistency,
+            unify_consistency_group,
+            list_backups,
+            diff_backup,
+            restore_backup,
+            delete_backup,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

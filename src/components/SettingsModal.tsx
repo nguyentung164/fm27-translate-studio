@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Download,
   Eye,
   EyeOff,
@@ -9,6 +11,7 @@ import {
   FolderOpen,
   FolderPlus,
   KeyRound,
+  Layers,
   Loader2,
   LogIn,
   Play,
@@ -22,6 +25,7 @@ import {
   Terminal,
   Trash2,
   Upload,
+  UserPlus,
   Users,
   X,
   Zap,
@@ -118,9 +122,12 @@ const PROVIDER_META: Record<
   },
 };
 
+let profileIdSeq = 0;
+
 function makeProfileId(provider: AiProviderId): string {
+  profileIdSeq = (profileIdSeq + 1) % 10000;
   const rand = Math.random().toString(36).slice(2, 7);
-  return `${provider}_${Date.now().toString(36)}_${rand}`;
+  return `${provider}_${Date.now().toString(36)}_${profileIdSeq}_${rand}`;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -159,6 +166,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [showKey, setShowKey] = useState(false);
   const [promptExpanded, setPromptExpanded] = useState(false);
+  const [bulkExpanded, setBulkExpanded] = useState(false);
+  const [bulkCliCount, setBulkCliCount] = useState<number>(3);
+  const [bulkCliPrefix, setBulkCliPrefix] = useState<string>("Gemini Acc");
+  const [bulkCreatingCli, setBulkCreatingCli] = useState(false);
+  const [bulkKeysText, setBulkKeysText] = useState<string>("");
+  const [bulkImportingKeys, setBulkImportingKeys] = useState(false);
   const wasOpenRef = useRef(false);
 
   const refreshSystemStatus = async () => {
@@ -269,6 +282,117 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     await onSaveSettings(autoBackup, nextAi, true);
     await refreshSystemStatus();
     onNotify(`Đã thêm hồ sơ "${defaultName}"`, "success");
+  };
+
+  const handleBulkCreateGeminiCli = async () => {
+    if (bulkCreatingCli) return;
+    const count = Math.max(2, Math.min(10, Math.round(bulkCliCount || 3)));
+    const prefix = bulkCliPrefix.trim() || "Gemini Acc";
+    setBulkCreatingCli(true);
+    try {
+      const existingCount = ai.profiles.filter((p) => p.provider === "sub_gemini").length;
+      const created: AiProfile[] = [];
+      for (let i = 1; i <= count; i++) {
+        const id = makeProfileId("sub_gemini");
+        let profileDir = "";
+        try {
+          profileDir = await api.createAiProfileDir("sub_gemini", id);
+        } catch (err) {
+          onNotify(`Lỗi tạo thư mục cho hồ sơ #${i}: ${String(err)}`, "error");
+        }
+        created.push({
+          id,
+          name: `${prefix} ${existingCount + i}`,
+          provider: "sub_gemini",
+          api_key: "",
+          base_url: "",
+          model: PROVIDER_META.sub_gemini.defaultModel,
+          profile_dir: profileDir,
+          enabled: true,
+        });
+      }
+
+      const nextAi: AiSettings = {
+        ...ai,
+        profiles: [...ai.profiles, ...created],
+        active_profile_id: ai.active_profile_id || created[0]?.id || "",
+      };
+      setAi(nextAi);
+      if (created[0]) setSelectedId(created[0].id);
+      setTestResult(null);
+      await onSaveSettings(autoBackup, nextAi, true);
+      await refreshSystemStatus();
+      onNotify(
+        `Đã tạo nhanh ${created.length} hồ sơ Gemini CLI tách biệt!`,
+        "success"
+      );
+    } finally {
+      setBulkCreatingCli(false);
+    }
+  };
+
+  const handleBulkImportGeminiKeys = async () => {
+    if (bulkImportingKeys) return;
+    const rawLines = bulkKeysText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (rawLines.length === 0) {
+      onNotify("Hãy dán ít nhất 1 dòng Gemini API Key trước khi nhập.", "info");
+      return;
+    }
+
+    setBulkImportingKeys(true);
+    try {
+      const existingCount = ai.profiles.filter((p) => p.provider === "gemini").length;
+      const created: AiProfile[] = [];
+      let seq = 0;
+      for (const line of rawLines) {
+        let customName = "";
+        let keyVal = line;
+        const pipeIdx = line.indexOf("|");
+        if (pipeIdx !== -1) {
+          customName = line.slice(0, pipeIdx).trim();
+          keyVal = line.slice(pipeIdx + 1).trim();
+        }
+        if (!keyVal) continue;
+        seq += 1;
+        const id = makeProfileId("gemini");
+        created.push({
+          id,
+          name: customName || `Gemini API #${existingCount + seq}`,
+          provider: "gemini",
+          api_key: keyVal,
+          base_url: "",
+          model: PROVIDER_META.gemini.defaultModel,
+          profile_dir: "",
+          enabled: true,
+        });
+      }
+
+      if (created.length === 0) {
+        onNotify("Không tìm thấy API Key hợp lệ nào trong nội dung đã dán.", "error");
+        return;
+      }
+
+      const nextAi: AiSettings = {
+        ...ai,
+        profiles: [...ai.profiles, ...created],
+        active_profile_id: ai.active_profile_id || created[0]?.id || "",
+      };
+      setAi(nextAi);
+      setSelectedId(created[0].id);
+      setBulkKeysText("");
+      setTestResult(null);
+      await onSaveSettings(autoBackup, nextAi, true);
+      await refreshSystemStatus();
+      onNotify(
+        `Đã nhập ${created.length} Gemini API Key vào pool xoay vòng!`,
+        "success"
+      );
+    } finally {
+      setBulkImportingKeys(false);
+    }
   };
 
   const handleDeleteProfile = (id: string) => {
@@ -516,6 +640,147 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <span>{item.label}</span>
                   </button>
                 ))}
+              </div>
+
+              {/* Collapsible Bulk-Add Multi-Account / Multi-Key Panel */}
+              <div className="rounded-2xl bg-[var(--bg-card)] px-4 py-3">
+                <button
+                  type="button"
+                  onClick={() => setBulkExpanded((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 text-left"
+                >
+                  <span className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+                    <Layers className="h-3.5 w-3.5 text-sky-400" />
+                    <span>Thêm hàng loạt nhiều acc Google / API Key</span>
+                    <span className="rounded-md bg-sky-500/16 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                      Siêu tốc
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                    <span>{bulkExpanded ? "Thu gọn" : "Mở rộng"}</span>
+                    {bulkExpanded ? (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    )}
+                  </span>
+                </button>
+
+                {bulkExpanded && (
+                  <div className="animate-fade-slide mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {/* Bulk Create N Gemini CLI Profiles */}
+                    <div className="space-y-2.5 rounded-xl bg-[var(--bg-elevated)]/60 p-3.5 text-xs">
+                      <div className="flex items-center gap-1.5 font-semibold text-sky-300">
+                        <UserPlus className="h-3.5 w-3.5" />
+                        <span>Tạo nhanh N hồ sơ Gemini CLI</span>
+                      </div>
+                      <p className="text-[11px] leading-snug text-[var(--text-muted)]">
+                        Tự tạo sẵn N thư mục tách phiên độc lập để đăng nhập nhiều acc Google chạy đa luồng.
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-1">
+                        {[2, 3, 4, 5, 6, 8, 10].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            disabled={bulkCreatingCli}
+                            onClick={() => setBulkCliCount(n)}
+                            className={`tabular-nums rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+                              bulkCliCount === n
+                                ? "bg-sky-500/24 text-sky-200 shadow-[0_0_0_2px_rgba(56,189,248,0.28)]"
+                                : "bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                        <input
+                          type="number"
+                          min={2}
+                          max={10}
+                          value={bulkCliCount}
+                          disabled={bulkCreatingCli}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            if (Number.isFinite(v)) {
+                              setBulkCliCount(Math.max(2, Math.min(10, v)));
+                            }
+                          }}
+                          className="tabular-nums h-7 w-14 rounded-lg bg-[var(--bg-input)] px-2 text-center text-[11px] font-semibold text-[var(--text-primary)] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[10.5px] text-[var(--text-muted)]">
+                          Tiền tố tên gợi nhớ (tùy chọn)
+                        </label>
+                        <input
+                          type="text"
+                          value={bulkCliPrefix}
+                          disabled={bulkCreatingCli}
+                          onChange={(e) => setBulkCliPrefix(e.target.value)}
+                          placeholder="Gemini Acc"
+                          className="h-8.5 w-full rounded-xl bg-[var(--bg-input)] px-3 text-xs text-[var(--text-primary)] focus:shadow-[0_0_0_2px_rgba(56,189,248,0.3)] focus:outline-none"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleBulkCreateGeminiCli}
+                        disabled={bulkCreatingCli}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-500/22 px-3 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/32 disabled:opacity-45"
+                      >
+                        {bulkCreatingCli ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Plus className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {bulkCreatingCli
+                            ? "Đang khởi tạo..."
+                            : `Tạo ${Math.max(2, Math.min(10, bulkCliCount))} hồ sơ ngay`}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* Bulk Paste Multiple Gemini API Keys */}
+                    <div className="space-y-2.5 rounded-xl bg-[var(--bg-elevated)]/60 p-3.5 text-xs">
+                      <div className="flex items-center gap-1.5 font-semibold text-violet-300">
+                        <KeyRound className="h-3.5 w-3.5" />
+                        <span>Dán nhiều Gemini API Key (mỗi dòng 1 key)</span>
+                      </div>
+                      <p className="text-[11px] leading-snug text-[var(--text-muted)]">
+                        Hỗ trợ định dạng <code className="font-mono text-violet-300">AIza...</code> hoặc{" "}
+                        <code className="font-mono text-violet-300">Tên gợi nhớ | AIza...</code>
+                      </p>
+
+                      <textarea
+                        rows={4}
+                        value={bulkKeysText}
+                        disabled={bulkImportingKeys}
+                        onChange={(e) => setBulkKeysText(e.target.value)}
+                        placeholder={"AIzaSyD...\nKey phụ 1 | AIzaSyB...\nKey phụ 2 | AIzaSyC..."}
+                        className="studio-scroll w-full resize-none rounded-xl bg-[var(--bg-input)] p-2.5 font-mono text-[11px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:shadow-[0_0_0_2px_rgba(167,139,250,0.3)] focus:outline-none"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={handleBulkImportGeminiKeys}
+                        disabled={bulkImportingKeys || !bulkKeysText.trim()}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-violet-500/22 px-3 py-2 text-xs font-semibold text-violet-200 transition hover:bg-violet-500/32 disabled:opacity-45"
+                      >
+                        {bulkImportingKeys ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {bulkImportingKeys ? "Đang nhập..." : "Nhập tất cả Key"}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Main Split: Profile Pool List <-> Selected Profile Inspector */}

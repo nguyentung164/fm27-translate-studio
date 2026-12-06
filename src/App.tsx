@@ -1,6 +1,40 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { CheckCircle2, AlertCircle, Info } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeftRight,
+  BookOpen,
+  CheckCircle2,
+  Code2,
+  Compass,
+  Edit3,
+  GitMerge,
+  History,
+  Info,
+  Languages,
+  Layers,
+  Maximize2,
+  Mic,
+  Minimize2,
+  Monitor,
+  Moon,
+  Redo2,
+  Replace,
+  Save,
+  ScanSearch,
+  Settings,
+  Shield,
+  ShieldAlert,
+  Sparkles,
+  Star,
+  Sun,
+  Trophy,
+  Undo2,
+  UserCheck,
+  Users,
+  Wrench,
+} from "lucide-react";
 import { api } from "./lib/api";
 import type {
   AiSettings,
@@ -11,6 +45,7 @@ import type {
   FilterKind,
   GlossaryTerm,
   SearchScope,
+  TopicKind,
   WorkspaceStats,
 } from "./lib/types";
 import { TitleBar } from "./components/TitleBar";
@@ -23,6 +58,11 @@ import { BatchTranslateModal } from "./components/BatchTranslateModal";
 import { GlossaryModal } from "./components/GlossaryModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { AiAccountSwitcher } from "./components/AiAccountSwitcher";
+import { TokenRepairModal } from "./components/TokenRepairModal";
+import { PatchUpdaterModal } from "./components/PatchUpdaterModal";
+import { ConsistencyModal } from "./components/ConsistencyModal";
+import { BackupTimeMachineModal } from "./components/BackupTimeMachineModal";
+import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
 
 interface Toast {
   id: number;
@@ -64,11 +104,13 @@ export default function App() {
 
   // Query state
   const [filter, setFilter] = useState<FilterKind>("all");
+  const [topic, setTopic] = useState<TopicKind>("all");
   const [search, setSearch] = useState("");
   const [searchScope, setSearchScope] = useState<SearchScope>("all");
   const [useRegex, setUseRegex] = useState(false);
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [listRevision, setListRevision] = useState(0);
+  const [zenMode, setZenMode] = useState(false);
 
   // Selected entry
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
@@ -81,6 +123,11 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"ai" | "files">("ai");
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const [tokenRepairOpen, setTokenRepairOpen] = useState(false);
+  const [patchUpdaterOpen, setPatchUpdaterOpen] = useState(false);
+  const [consistencyOpen, setConsistencyOpen] = useState(false);
+  const [backupsOpen, setBackupsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   // Toasts
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -174,6 +221,7 @@ export default function App() {
         const st = await api.openWorkspace(ltcPath, enPath);
         setStats(st);
         setFilter("all");
+        setTopic("all");
         setSearch("");
         setSearchScope("all");
         setListRevision((r) => r + 1);
@@ -184,6 +232,7 @@ export default function App() {
           filter: "all",
           search: "",
           search_in: "all",
+          topic: "all",
           use_regex: false,
           case_sensitive: false,
           offset: 0,
@@ -505,12 +554,45 @@ export default function App() {
     []
   );
 
+  const handleWorkspaceMutated = useCallback(
+    async (_affected: number, nextStats: WorkspaceStats) => {
+      setStats(nextStats);
+      setListRevision((r) => r + 1);
+      if (selectedIndex !== null) {
+        await loadEntryDetail(selectedIndex);
+      }
+    },
+    [selectedIndex, loadEntryDetail]
+  );
+
   useEffect(() => {
+    const anyModalOpen =
+      replaceOpen ||
+      batchOpen ||
+      glossaryOpen ||
+      settingsOpen ||
+      closeConfirmOpen ||
+      tokenRepairOpen ||
+      patchUpdaterOpen ||
+      consistencyOpen ||
+      backupsOpen ||
+      paletteOpen;
+
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
 
-      if (mod && key === "k") {
+      if (mod && e.shiftKey && key === "p") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if (
+        mod &&
+        !e.shiftKey &&
+        (e.key === "\\" || e.code === "Backslash")
+      ) {
+        e.preventDefault();
+        if (stats?.loaded) setZenMode((v) => !v);
+      } else if (mod && key === "k") {
         e.preventDefault();
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
@@ -536,6 +618,11 @@ export default function App() {
           handleRedo();
         }
       } else if (e.key === "Escape") {
+        setPaletteOpen(false);
+        setTokenRepairOpen(false);
+        setPatchUpdaterOpen(false);
+        setConsistencyOpen(false);
+        setBackupsOpen(false);
         setReplaceOpen(false);
         setGlossaryOpen(false);
         setSettingsOpen(false);
@@ -544,10 +631,7 @@ export default function App() {
         (e.key === "ArrowDown" || e.key === "ArrowUp") &&
         document.activeElement?.tagName !== "TEXTAREA" &&
         document.activeElement?.tagName !== "INPUT" &&
-        !replaceOpen &&
-        !batchOpen &&
-        !glossaryOpen &&
-        !settingsOpen
+        !anyModalOpen
       ) {
         e.preventDefault();
         navRef.current.jumpRelative(e.key === "ArrowDown" ? 1 : -1);
@@ -564,6 +648,355 @@ export default function App() {
     batchOpen,
     glossaryOpen,
     settingsOpen,
+    closeConfirmOpen,
+    tokenRepairOpen,
+    patchUpdaterOpen,
+    consistencyOpen,
+    backupsOpen,
+    paletteOpen,
+  ]);
+
+  const paletteCommands = useMemo<PaletteCommand[]>(() => {
+    const loaded = !!stats?.loaded;
+    const cmds: PaletteCommand[] = [
+      // Hành động chính
+      {
+        id: "main:save",
+        label: "Lưu file .ltc",
+        subtitle:
+          (stats?.modified ?? 0) > 0
+            ? `${stats?.modified.toLocaleString("vi-VN")} thay đổi chưa lưu`
+            : "Đóng gói file ngôn ngữ vào game FM27",
+        group: "Hành động chính",
+        shortcut: "Ctrl+S",
+        icon: <Save className="h-4 w-4 text-emerald-400" />,
+        keywords: "save luu dong goi ltc",
+        disabled: !loaded,
+        action: () => {
+          void handleSaveLtc();
+        },
+      },
+      {
+        id: "main:batch",
+        label: "Dịch hàng loạt AI",
+        subtitle: "Chạy đa luồng song song · Tự xoay vòng tài khoản khi 429",
+        group: "Hành động chính",
+        shortcut: "Ctrl+Shift+D",
+        icon: <Sparkles className="h-4 w-4 text-violet-400" />,
+        keywords: "batch dich hang loat ai workers",
+        disabled: !loaded,
+        action: () => setBatchOpen(true),
+      },
+      {
+        id: "main:zen",
+        label: zenMode
+          ? "Tắt Chế độ Tập trung (Zen)"
+          : "Bật Chế độ Tập trung (Zen)",
+        subtitle: "Ẩn danh sách & thanh trái để tập trung biên tập toàn màn hình",
+        group: "Hành động chính",
+        shortcut: "Ctrl+\\",
+        icon: zenMode ? (
+          <Minimize2 className="h-4 w-4 text-emerald-400" />
+        ) : (
+          <Maximize2 className="h-4 w-4 text-emerald-400" />
+        ),
+        keywords: "zen tap trung focus fullscreen",
+        disabled: !loaded,
+        action: () => setZenMode((v) => !v),
+      },
+      {
+        id: "main:undo",
+        label: "Hoàn tác (Undo)",
+        subtitle: stats?.can_undo ? stats.undo_label : "Không có thao tác để hoàn tác",
+        group: "Hành động chính",
+        shortcut: "Ctrl+Z",
+        icon: <Undo2 className="h-4 w-4 text-sky-400" />,
+        keywords: "undo hoan tac quay lai",
+        disabled: !stats?.can_undo,
+        action: () => {
+          void handleUndo();
+        },
+      },
+      {
+        id: "main:redo",
+        label: "Làm lại (Redo)",
+        subtitle: stats?.can_redo ? stats.redo_label : "Không có thao tác để làm lại",
+        group: "Hành động chính",
+        shortcut: "Ctrl+Y",
+        icon: <Redo2 className="h-4 w-4 text-sky-400" />,
+        keywords: "redo lam lai",
+        disabled: !stats?.can_redo,
+        action: () => {
+          void handleRedo();
+        },
+      },
+      {
+        id: "main:theme",
+        label: dark ? "Đổi sang giao diện Sáng" : "Đổi sang giao diện Tối",
+        subtitle: "Chuyển đổi nền Sáng / Tối cho toàn bộ Studio",
+        group: "Hành động chính",
+        icon: dark ? (
+          <Sun className="h-4 w-4 text-amber-400" />
+        ) : (
+          <Moon className="h-4 w-4 text-sky-400" />
+        ),
+        keywords: "theme dark light sang toi giao dien",
+        action: () => setDark((d) => !d),
+      },
+
+      // Công cụ AI & Chất lượng
+      {
+        id: "tool:token-repair",
+        label: "AI tự vá lỗi thẻ biến [%...]",
+        subtitle: `${(stats?.broken_tokens ?? 0).toLocaleString("vi-VN")} chuỗi đang có lỗi thẻ biến`,
+        group: "Công cụ AI & Chất lượng",
+        icon: <ShieldAlert className="h-4 w-4 text-rose-400" />,
+        keywords: "token repair va loi the bien qa",
+        disabled: !loaded,
+        action: () => setTokenRepairOpen(true),
+      },
+      {
+        id: "tool:consistency",
+        label: "Quét bất nhất thuật ngữ",
+        subtitle: "Tìm cụm từ dịch khác nhau và thống nhất toàn file trong 1 cú nhấp",
+        group: "Công cụ AI & Chất lượng",
+        icon: <ScanSearch className="h-4 w-4 text-cyan-400" />,
+        keywords: "consistency bat nhat thuat ngu dong bo",
+        disabled: !loaded,
+        action: () => setConsistencyOpen(true),
+      },
+      {
+        id: "tool:patch-updater",
+        label: "Cập nhật bản vá FM27 (3-Way Merge)",
+        subtitle: "So sánh & gộp bản gốc EN mới với bản Việt hóa cộng đồng",
+        group: "Công cụ AI & Chất lượng",
+        icon: <GitMerge className="h-4 w-4 text-sky-400" />,
+        keywords: "patch update merge cap nhat ban va 3 way",
+        disabled: !loaded,
+        action: () => setPatchUpdaterOpen(true),
+      },
+      {
+        id: "tool:backups",
+        label: "Lịch sử sao lưu (.bak)",
+        subtitle: "Xem diff chi tiết & khôi phục các bản sao lưu tự động",
+        group: "Công cụ AI & Chất lượng",
+        icon: <History className="h-4 w-4 text-emerald-400" />,
+        keywords: "backup time machine lich su sao luu bak khoi phuc",
+        disabled: !loaded,
+        action: () => setBackupsOpen(true),
+      },
+      {
+        id: "tool:replace",
+        label: "Tìm & Thay thế hàng loạt",
+        subtitle: "Hỗ trợ xem trước diff & biểu thức chính quy (Regex)",
+        group: "Công cụ AI & Chất lượng",
+        shortcut: "Ctrl+H",
+        icon: <Replace className="h-4 w-4 text-sky-400" />,
+        keywords: "find replace tim thay the hang loat",
+        disabled: !loaded,
+        action: () => setReplaceOpen(true),
+      },
+      {
+        id: "tool:glossary",
+        label: "Từ điển FM",
+        subtitle: `${(config?.glossary.length ?? 0).toLocaleString("vi-VN")} thuật ngữ bóng đá chuẩn`,
+        group: "Công cụ AI & Chất lượng",
+        icon: <BookOpen className="h-4 w-4 text-amber-400" />,
+        keywords: "glossary tu dien thuat ngu bong da",
+        action: () => setGlossaryOpen(true),
+      },
+      {
+        id: "tool:settings",
+        label: "Quản lý tài khoản AI",
+        subtitle: `${config?.ai.profiles.length ?? 0} hồ sơ AI · Cấu hình xoay vòng & tệp`,
+        group: "Công cụ AI & Chất lượng",
+        icon: <Settings className="h-4 w-4 text-slate-300" />,
+        keywords: "settings cai dat tai khoan ai api key gemini",
+        action: () => {
+          setSettingsTab("ai");
+          setSettingsOpen(true);
+        },
+      },
+
+      // Bộ lọc nhanh & Chủ đề Game — 7 filters
+      {
+        id: "filter:all",
+        label: "Bộ lọc: Tất cả chuỗi",
+        subtitle: `${(stats?.total ?? 0).toLocaleString("vi-VN")} chuỗi`,
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <Layers className="h-4 w-4 text-slate-300" />,
+        keywords: "filter bo loc tat ca all",
+        disabled: !loaded,
+        action: () => setFilter("all"),
+      },
+      {
+        id: "filter:untranslated",
+        label: "Bộ lọc: Chưa dịch / Còn EN",
+        subtitle: `${(stats?.untranslated ?? 0).toLocaleString("vi-VN")} chuỗi`,
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <Languages className="h-4 w-4 text-amber-400" />,
+        keywords: "filter bo loc chua dich untranslated en",
+        disabled: !loaded,
+        action: () => setFilter("untranslated"),
+      },
+      {
+        id: "filter:broken_tokens",
+        label: "Bộ lọc: Lỗi thẻ biến [%...]",
+        subtitle: `${(stats?.broken_tokens ?? 0).toLocaleString("vi-VN")} chuỗi`,
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <AlertTriangle className="h-4 w-4 text-rose-400" />,
+        keywords: "filter bo loc loi the bien broken tokens",
+        disabled: !loaded,
+        action: () => setFilter("broken_tokens"),
+      },
+      {
+        id: "filter:legacy_male",
+        label: "Bộ lọc: Biến cũ [%male#]",
+        subtitle: `${(stats?.legacy_male_tags ?? 0).toLocaleString("vi-VN")} chuỗi`,
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <Wrench className="h-4 w-4 text-orange-400" />,
+        keywords: "filter bo loc bien cu male fm24 legacy",
+        disabled: !loaded,
+        action: () => setFilter("legacy_male"),
+      },
+      {
+        id: "filter:has_tokens",
+        label: "Bộ lọc: Có biến động [%...]",
+        subtitle: `${(stats?.has_tokens ?? 0).toLocaleString("vi-VN")} chuỗi`,
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <Code2 className="h-4 w-4 text-sky-400" />,
+        keywords: "filter bo loc co bien dong tokens",
+        disabled: !loaded,
+        action: () => setFilter("has_tokens"),
+      },
+      {
+        id: "filter:modified",
+        label: "Bộ lọc: Đã chỉnh sửa",
+        subtitle: `${(stats?.modified ?? 0).toLocaleString("vi-VN")} chuỗi`,
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <Edit3 className="h-4 w-4 text-emerald-400" />,
+        keywords: "filter bo loc da chinh sua modified",
+        disabled: !loaded,
+        action: () => setFilter("modified"),
+      },
+      {
+        id: "filter:bookmarked",
+        label: "Bộ lọc: Đã đánh dấu",
+        subtitle: `${(stats?.bookmarked ?? 0).toLocaleString("vi-VN")} chuỗi`,
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <Star className="h-4 w-4 text-yellow-400" />,
+        keywords: "filter bo loc da danh dau bookmarked",
+        disabled: !loaded,
+        action: () => setFilter("bookmarked"),
+      },
+
+      // Bộ lọc nhanh & Chủ đề Game — 7 topics
+      {
+        id: "topic:all",
+        label: "Chủ đề: Tất cả chủ đề",
+        subtitle: "Hiển thị mọi chủ đề trong game",
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <Compass className="h-4 w-4 text-slate-300" />,
+        keywords: "topic chu de tat ca all",
+        disabled: !loaded,
+        action: () => setTopic("all"),
+      },
+      {
+        id: "topic:transfer",
+        label: "Chủ đề: Chuyển nhượng & HĐ",
+        subtitle: `${(stats?.topic_counts?.transfer ?? 0).toLocaleString("vi-VN")} chuỗi`,
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <ArrowLeftRight className="h-4 w-4 text-emerald-400" />,
+        keywords: "topic chu de chuyen nhuong hop dong transfer contract",
+        disabled: !loaded,
+        action: () => setTopic("transfer"),
+      },
+      {
+        id: "topic:media",
+        label: "Chủ đề: Họp báo & Truyền thông",
+        subtitle: `${(stats?.topic_counts?.media ?? 0).toLocaleString("vi-VN")} chuỗi`,
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <Mic className="h-4 w-4 text-sky-400" />,
+        keywords: "topic chu de hop bao truyen thong media press news",
+        disabled: !loaded,
+        action: () => setTopic("media"),
+      },
+      {
+        id: "topic:match",
+        label: "Chủ đề: Trận đấu & Chiến thuật",
+        subtitle: `${(stats?.topic_counts?.match ?? 0).toLocaleString("vi-VN")} chuỗi`,
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <Trophy className="h-4 w-4 text-amber-400" />,
+        keywords: "topic chu de tran dau chien thuat match tactics",
+        disabled: !loaded,
+        action: () => setTopic("match"),
+      },
+      {
+        id: "topic:squad",
+        label: "Chủ đề: Cầu thủ & Đào tạo trẻ",
+        subtitle: `${(stats?.topic_counts?.squad ?? 0).toLocaleString("vi-VN")} chuỗi`,
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <Users className="h-4 w-4 text-violet-400" />,
+        keywords: "topic chu de cau thu dao tao tre squad youth player",
+        disabled: !loaded,
+        action: () => setTopic("squad"),
+      },
+      {
+        id: "topic:ui",
+        label: "Chủ đề: Giao diện & Menu",
+        subtitle: `${(stats?.topic_counts?.ui ?? 0).toLocaleString("vi-VN")} chuỗi`,
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <Monitor className="h-4 w-4 text-cyan-400" />,
+        keywords: "topic chu de giao dien menu ui button",
+        disabled: !loaded,
+        action: () => setTopic("ui"),
+      },
+      {
+        id: "topic:club",
+        label: "Chủ đề: CLB & Giải đấu",
+        subtitle: `${(stats?.topic_counts?.club ?? 0).toLocaleString("vi-VN")} chuỗi`,
+        group: "Bộ lọc nhanh & Chủ đề Game",
+        icon: <Shield className="h-4 w-4 text-orange-400" />,
+        keywords: "topic chu de clb giai dau club league competition",
+        disabled: !loaded,
+        action: () => setTopic("club"),
+      },
+    ];
+
+    // Chuyển nhanh tài khoản AI
+    for (const p of config?.ai.profiles ?? []) {
+      const isActive = config?.ai.active_profile_id === p.id;
+      cmds.push({
+        id: `ai-profile:${p.id}`,
+        label: `Chuyển AI: ${p.name}`,
+        subtitle: `${p.provider}${p.model ? ` · ${p.model}` : ""}${
+          isActive ? " · Đang dùng" : ""
+        }${!p.enabled ? " · Đang tắt xoay vòng" : ""}`,
+        group: "Chuyển nhanh tài khoản AI",
+        icon: (
+          <UserCheck
+            className={`h-4 w-4 ${
+              isActive ? "text-emerald-400" : "text-slate-400"
+            }`}
+          />
+        ),
+        keywords: `ai profile account tai khoan ${p.name} ${p.provider} ${p.model}`,
+        action: () => {
+          void handleSelectActiveProfile(p.id);
+        },
+      });
+    }
+
+    return cmds;
+  }, [
+    stats,
+    zenMode,
+    dark,
+    config,
+    handleSaveLtc,
+    handleUndo,
+    handleRedo,
+    handleSelectActiveProfile,
   ]);
 
   const activeAiProfile =
@@ -579,7 +1012,10 @@ export default function App() {
         stats={stats}
         saving={saving}
         dark={dark}
+        zenMode={zenMode}
         onToggleTheme={() => setDark((d) => !d)}
+        onToggleZenMode={() => setZenMode((v) => !v)}
+        onOpenPalette={() => setPaletteOpen(true)}
         onOpenFile={handleBrowseLtc}
         onSave={() => handleSaveLtc()}
         onUndo={handleUndo}
@@ -605,78 +1041,92 @@ export default function App() {
         />
       ) : (
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <Sidebar
-            width={sidebarWidth}
-            stats={stats}
-            activeFilter={filter}
-            onSelectFilter={(f) => setFilter(f)}
-            onOpenBatchTranslate={() => setBatchOpen(true)}
-            onFixAllLegacy={handleFixAllLegacy}
-            onAddMissingKeys={handleAddMissingKeys}
-          />
+          {!zenMode && (
+            <>
+              <Sidebar
+                width={sidebarWidth}
+                stats={stats}
+                activeFilter={filter}
+                activeTopic={topic}
+                onSelectFilter={(f) => setFilter(f)}
+                onSelectTopic={(t) => setTopic(t)}
+                onOpenBatchTranslate={() => setBatchOpen(true)}
+                onOpenTokenRepair={() => setTokenRepairOpen(true)}
+                onOpenConsistency={() => setConsistencyOpen(true)}
+                onOpenPatchUpdater={() => setPatchUpdaterOpen(true)}
+                onOpenBackups={() => setBackupsOpen(true)}
+                onFixAllLegacy={handleFixAllLegacy}
+                onAddMissingKeys={handleAddMissingKeys}
+              />
 
-          {/* Invisible No-Border Resize Handle 1 (Sidebar <-> EntryList) */}
-          <div
-            onMouseDown={(e) => {
-              e.preventDefault();
-              startDragDivider("left", e.clientX);
-            }}
-            onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_W)}
-            title="Kéo để chỉnh độ rộng thanh trái · Nhấp đúp để đặt lại"
-            className="group relative z-20 -mx-1 flex w-2.5 shrink-0 cursor-col-resize items-center justify-center"
-          >
-            <div
-              className={`h-full w-[2px] rounded-full transition-all ${
-                draggingDivider === "left"
-                  ? "bg-emerald-400 opacity-100 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
-                  : "bg-emerald-400/70 opacity-0 group-hover:opacity-100"
-              }`}
-            />
-          </div>
+              {/* Invisible No-Border Resize Handle 1 (Sidebar <-> EntryList) */}
+              <div
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  startDragDivider("left", e.clientX);
+                }}
+                onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_W)}
+                title="Kéo để chỉnh độ rộng thanh trái · Nhấp đúp để đặt lại"
+                className="group relative z-20 -mx-1 flex w-2.5 shrink-0 cursor-col-resize items-center justify-center"
+              >
+                <div
+                  className={`h-full w-[2px] rounded-full transition-all ${
+                    draggingDivider === "left"
+                      ? "bg-emerald-400 opacity-100 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
+                      : "bg-emerald-400/70 opacity-0 group-hover:opacity-100"
+                  }`}
+                />
+              </div>
 
-          <EntryList
-            width={listWidth}
-            loaded={stats.loaded}
-            filter={filter}
-            search={search}
-            searchScope={searchScope}
-            useRegex={useRegex}
-            caseSensitive={caseSensitive}
-            selectedIndex={selectedIndex}
-            revision={listRevision}
-            searchInputRef={searchInputRef}
-            onSearchChange={setSearch}
-            onSearchScopeChange={setSearchScope}
-            onToggleRegex={() => setUseRegex((v) => !v)}
-            onToggleCase={() => setCaseSensitive((v) => !v)}
-            onSelectRow={handleSelectRow}
-            onToggleBookmark={handleToggleBookmark}
-            onProvideNavigation={handleProvideNav}
-          />
+              <EntryList
+                width={listWidth}
+                loaded={stats.loaded}
+                filter={filter}
+                topic={topic}
+                search={search}
+                searchScope={searchScope}
+                useRegex={useRegex}
+                caseSensitive={caseSensitive}
+                selectedIndex={selectedIndex}
+                revision={listRevision}
+                searchInputRef={searchInputRef}
+                onClearTopic={() => setTopic("all")}
+                onSearchChange={setSearch}
+                onSearchScopeChange={setSearchScope}
+                onToggleRegex={() => setUseRegex((v) => !v)}
+                onToggleCase={() => setCaseSensitive((v) => !v)}
+                onSelectRow={handleSelectRow}
+                onToggleBookmark={handleToggleBookmark}
+                onProvideNavigation={handleProvideNav}
+              />
 
-          {/* Invisible No-Border Resize Handle 2 (EntryList <-> Workbench) */}
-          <div
-            onMouseDown={(e) => {
-              e.preventDefault();
-              startDragDivider("right", e.clientX);
-            }}
-            onDoubleClick={() => setListWidth(DEFAULT_LIST_W)}
-            title="Kéo để chỉnh độ rộng danh sách · Nhấp đúp để đặt lại"
-            className="group relative z-20 -mx-1 flex w-2.5 shrink-0 cursor-col-resize items-center justify-center"
-          >
-            <div
-              className={`h-full w-[2px] rounded-full transition-all ${
-                draggingDivider === "right"
-                  ? "bg-emerald-400 opacity-100 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
-                  : "bg-emerald-400/70 opacity-0 group-hover:opacity-100"
-              }`}
-            />
-          </div>
+              {/* Invisible No-Border Resize Handle 2 (EntryList <-> Workbench) */}
+              <div
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  startDragDivider("right", e.clientX);
+                }}
+                onDoubleClick={() => setListWidth(DEFAULT_LIST_W)}
+                title="Kéo để chỉnh độ rộng danh sách · Nhấp đúp để đặt lại"
+                className="group relative z-20 -mx-1 flex w-2.5 shrink-0 cursor-col-resize items-center justify-center"
+              >
+                <div
+                  className={`h-full w-[2px] rounded-full transition-all ${
+                    draggingDivider === "right"
+                      ? "bg-emerald-400 opacity-100 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
+                      : "bg-emerald-400/70 opacity-0 group-hover:opacity-100"
+                  }`}
+                />
+              </div>
+            </>
+          )}
 
           <Workbench
             detail={detail}
             glossary={config?.glossary ?? []}
             aiProviderLabel={aiProviderLabel}
+            zenMode={zenMode}
+            onToggleZenMode={() => setZenMode((v) => !v)}
             onCommit={handleCommitEntry}
             onRevert={handleRevertEntry}
             onToggleBookmark={handleToggleBookmark}
@@ -752,6 +1202,7 @@ export default function App() {
       <BatchTranslateModal
         open={batchOpen}
         currentFilter={filter}
+        activeTopic={topic}
         stats={stats}
         ai={config?.ai}
         onClose={() => setBatchOpen(false)}
@@ -773,6 +1224,43 @@ export default function App() {
           }
         }}
         onNotify={notify}
+      />
+
+      <TokenRepairModal
+        open={tokenRepairOpen}
+        brokenCount={stats?.broken_tokens ?? 0}
+        onClose={() => setTokenRepairOpen(false)}
+        onApplied={handleWorkspaceMutated}
+        onJumpToIndex={loadEntryDetail}
+        onNotify={notify}
+      />
+
+      <PatchUpdaterModal
+        open={patchUpdaterOpen}
+        onClose={() => setPatchUpdaterOpen(false)}
+        onApplied={handleWorkspaceMutated}
+        onNotify={notify}
+      />
+
+      <ConsistencyModal
+        open={consistencyOpen}
+        onClose={() => setConsistencyOpen(false)}
+        onApplied={handleWorkspaceMutated}
+        onJumpToIndex={loadEntryDetail}
+        onNotify={notify}
+      />
+
+      <BackupTimeMachineModal
+        open={backupsOpen}
+        onClose={() => setBackupsOpen(false)}
+        onRestored={handleWorkspaceMutated}
+        onNotify={notify}
+      />
+
+      <CommandPalette
+        open={paletteOpen}
+        commands={paletteCommands}
+        onClose={() => setPaletteOpen(false)}
       />
 
       <SettingsModal
