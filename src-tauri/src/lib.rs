@@ -1482,10 +1482,105 @@ fn import_glossary_file(
     Ok(merged)
 }
 
+#[cfg(target_os = "windows")]
+fn apply_windows_borderless_dwm(window: &tauri::WebviewWindow, dark: bool) {
+    use std::ffi::c_void;
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut c_void,
+            dw_attribute: u32,
+            pv_attribute: *const c_void,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+
+    // DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_ROUND: u32 = 2;
+    // DWMWA_BORDER_COLOR = 34, DWMWA_COLOR_NONE = 0xFFFFFFFE
+    // Removes Windows 11's 1px DWM window outline while preserving rounded corners,
+    // soft drop shadow, resize handles, and Aero Snap.
+    const DWMWA_BORDER_COLOR: u32 = 34;
+    const DWMWA_COLOR_NONE: u32 = 0xFFFFFFFE;
+    // DWMWA_CAPTION_COLOR = 35 (Win32 COLORREF = 0x00BBGGRR)
+    // Blends Tauri/Tao's 1px top non-client strip seamlessly into --bg-chrome.
+    const DWMWA_CAPTION_COLOR: u32 = 35;
+    const CHROME_DARK_COLORREF: u32 = 0x0012_0C09; // #090c12
+    const CHROME_LIGHT_COLORREF: u32 = 0x00F4_EBE5; // #e5ebf4
+
+    if let Ok(hwnd) = window.hwnd() {
+        let raw_hwnd: *mut c_void = hwnd.0;
+        unsafe {
+            let dark_val: u32 = if dark { 1 } else { 0 };
+            let _ = DwmSetWindowAttribute(
+                raw_hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                (&dark_val as *const u32).cast::<c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            );
+
+            let corner_pref = DWMWCP_ROUND;
+            let _ = DwmSetWindowAttribute(
+                raw_hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&corner_pref as *const u32).cast::<c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            );
+
+            let border_color = DWMWA_COLOR_NONE;
+            let _ = DwmSetWindowAttribute(
+                raw_hwnd,
+                DWMWA_BORDER_COLOR,
+                (&border_color as *const u32).cast::<c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            );
+
+            let caption_color = if dark {
+                CHROME_DARK_COLORREF
+            } else {
+                CHROME_LIGHT_COLORREF
+            };
+            let _ = DwmSetWindowAttribute(
+                raw_hwnd,
+                DWMWA_CAPTION_COLOR,
+                (&caption_color as *const u32).cast::<c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+}
+
+#[tauri::command]
+fn sync_window_theme(dark: bool, app: AppHandle) {
+    #[cfg(target_os = "windows")]
+    {
+        use tauri::Manager;
+        if let Some(window) = app.get_webview_window("main") {
+            apply_windows_borderless_dwm(&window, dark);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (dark, app);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|_app| {
+            #[cfg(target_os = "windows")]
+            {
+                use tauri::Manager;
+                if let Some(win) = _app.get_webview_window("main") {
+                    apply_windows_borderless_dwm(&win, true);
+                }
+            }
+            Ok(())
+        })
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             detect_paths,
@@ -1556,6 +1651,7 @@ pub fn run() {
             scan_ui_overflow,
             ai_shorten_ui_entry,
             scan_deep_qa,
+            sync_window_theme,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

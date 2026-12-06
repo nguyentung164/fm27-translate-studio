@@ -265,6 +265,7 @@ export default function App() {
       root.classList.add("light");
       root.classList.remove("dark");
     }
+    api.syncWindowTheme(dark).catch(() => {});
   }, [dark]);
 
   const loadEntryDetail = useCallback(async (index: number) => {

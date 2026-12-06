@@ -241,6 +241,8 @@ export const api = {
     invoke<UiShortenResultDto>("ai_shorten_ui_entry", { index }),
   scanDeepQa: (category = "all", maxItems = 250) =>
     invoke<DeepQaScanDto>("scan_deep_qa", { category, maxItems }),
+  syncWindowTheme: (dark: boolean) =>
+    invoke<void>("sync_window_theme", { dark }),
 
   // Native File Dialogs
   pickLtcFile: async () => {
