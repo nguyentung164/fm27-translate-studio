@@ -397,24 +397,15 @@ export const EntryList: React.FC<EntryListProps> = ({
                           : "hover:bg-[var(--bg-hover)]"
                       }`}
                     >
-                      {/* Subtle left accent bar */}
-                      <span
-                        className={`absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full transition-opacity ${
-                          selected
-                            ? "bg-emerald-400 opacity-100"
-                            : row.broken_token
-                            ? "bg-rose-500 opacity-85"
-                            : row.modified
-                            ? "bg-emerald-500/80 opacity-80"
-                            : row.untranslated
-                            ? "bg-amber-400/75 opacity-65"
-                            : "opacity-0"
-                        }`}
-                      />
-
                       <div className="flex items-center justify-between gap-1.5">
                         <div className="flex min-w-0 items-center gap-1.5">
-                          <span className="tabular-nums shrink-0 rounded bg-slate-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-[var(--text-muted)]">
+                          <span
+                            className={`tabular-nums shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none ${
+                              selected
+                                ? "bg-emerald-500/20 text-emerald-300"
+                                : "bg-slate-500/12 text-[var(--text-muted)]"
+                            }`}
+                          >
                             #{row.key_id}
                           </span>
                           {row.modified && (

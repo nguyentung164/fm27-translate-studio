@@ -1921,7 +1921,7 @@ export const BatchStudioPage: React.FC<BatchStudioPageProps> = ({
                       <span>Áp dụng 1 chạm</span>
                     </div>
                     <p className="mt-1.5 text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
-                      Bấm Áp dụng vào .ltc khi đã ưng ý — mọi thay đổi vẫn hỗ trợ Ctrl+Z hoàn tác.
+                      Bấm Áp dụng vào bản dịch khi đã ưng ý — mọi thay đổi vẫn hỗ trợ Ctrl+Z hoàn tác.
                     </p>
                   </div>
                 </div>
